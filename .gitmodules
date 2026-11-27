@@ -3,7 +3,7 @@
 	url = https://github.com/input-output-hk/cardano-configurations.git
 [submodule "test/ogmios"]
 	path = test/vectors/ogmios
-	url = https://github.com/cardanosolutions/ogmios.git
+	url = https://github.com/IntersectMBO/ogmios.git
 [submodule "test/vectors/hydra"]
 	path = test/vectors/hydra
 	url = https://github.com/input-output-hk/hydra.git
