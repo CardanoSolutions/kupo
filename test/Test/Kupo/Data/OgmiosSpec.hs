@@ -235,6 +235,14 @@ spec = parallel $ context "can decode relevant Ogmios' test vectors" $ do
                     (viewScriptHashes <$> subTransactionViews views) `shouldBe` [[devnetSubTransactionScriptHash]]
                     subTransactionViews views `shouldBe` subTransactionViews [nodeView]
 
+            it ("reads it as the node-to-client path does, when " <> validity) $
+                withViews $ \blk views nodeView -> do
+                    (viewScriptHashes <$> views) `shouldBe` [[devnetSpentScriptHash, devnetScriptHash]]
+                    views `shouldBe` [nodeView]
+                    -- With no pattern, no output matches, so only the witnesses can yield the scripts.
+                    let Match{scripts} = matchBlock codecs mempty blk
+                    sort scripts `shouldBe` [devnetSpentScriptHash, devnetScriptHash, devnetSubTransactionScriptHash]
+
     context "native scripts with a guard clause" $ do
         it "decodes them from their CBOR" $ do
             let tx = transactionWithScript scriptGuardHash $ Json.object
@@ -268,6 +276,19 @@ spec = parallel $ context "can decode relevant Ogmios' test vectors" $ do
                     ]
             void (Json.parseEither decodeNextBlockResponse (nextBlock "dijkstra" [tx]))
                 `shouldSatisfy` isLeft
+
+    context "reference scripts of top-level transactions" $ do
+        it "collects those in the outputs, valid or not, but not the one in the collateral return" $ do
+            transactionJson <- goldenTransactionJson
+            let withScripts = transactionJson
+                    & key "outputs" . nth 0 . _Object %~ KeyMap.insert "script" scriptGuard
+                    & key "collateralReturn" . _Object %~ KeyMap.insert "script" keyGuard
+            forM_ ["inputs", "collaterals" :: Text] $ \spends ->
+                withBlock (nextBlock "dijkstra" [withScripts & key "spends" . _String .~ spends]) $ \blk ->
+                    witnessedScriptHashes blk `shouldBe`
+                        [ (goldenScriptHash, goldenScriptHash)
+                        , (scriptGuardHash, scriptGuardHash)
+                        ]
 
 --
 -- Helpers
@@ -420,6 +441,16 @@ devnetTransaction :: IO (Ledger.Tx Ledger.TopTx DijkstraEra)
 devnetTransaction =
     readTransaction "./test/vectors/devnet/Transaction_Dijkstra_ReferenceScripts.cbor.hex"
 
+-- | The always-succeeds Plutus V2 script that the devnet transaction spends from.
+devnetSpentScriptHash :: Text
+devnetSpentScriptHash =
+    "3a888d65f16790950a72daee1f63aa05add6d268434107cfa5b67712"
+
+-- | The reference script in the output of the devnet transaction.
+devnetScriptHash :: Text
+devnetScriptHash =
+    "a6f9044afb328723dd74df90ee547ea1c263f2e633d4eb20adda4280"
+
 -- | The reference script in the output of the sub-transaction of the devnet transaction.
 devnetSubTransactionScriptHash :: Text
 devnetSubTransactionScriptHash =
@@ -500,6 +531,13 @@ scriptGuard = Json.object
 keyGuardHash :: Text
 keyGuardHash =
     "7c11fec0e82c325085e055b9d3e829f12d1bcb41c3e2dd6dec8e8f54"
+
+-- | The guard clause on the key hash 11...11, as a reference script.
+keyGuard :: Json.Value
+keyGuard = Json.object
+    [ "language" .= ("native" :: Text)
+    , "json" .= guardClause ["origin" .= ("verificationKey" :: Text)]
+    ]
 
 readTransactionJson :: FilePath -> IO Json.Value
 readTransactionJson file =

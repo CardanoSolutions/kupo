@@ -37,6 +37,8 @@
 
 - Through an Ogmios that runs with `--include-script-cbor`, Kupo now stores native scripts with their on-chain bytes instead of a re-encoding of their JSON.
 
+- When following Ogmios, Kupo now stores the reference scripts of all transaction outputs, including outputs that match no pattern and outputs of transactions that fail phase-2 validation, as it already did when connected to a node.
+
 - Kupo now limits the statistics scan of SQLite's `PRAGMA optimize`, which it runs at start-up, after `kupo copy` and on every garbage collection pass. On large databases the unbounded scan could take hours and stall chain sync. See https://github.com/CardanoSolutions/kupo/issues/209.
 
 #### Removed

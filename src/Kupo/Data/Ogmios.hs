@@ -216,7 +216,12 @@ decodePartialTransaction
     -> Json.Parser PartialTransaction
 decodePartialTransaction = Json.withObject "PartialTransaction" $ \o -> do
     inputSource <- o .: "spends"
-    decodeTransaction inputSource o
+    tx <- decodeTransaction inputSource o
+    -- 'outputs' holds only the collateral return of a phase-2 invalid transaction.
+    regularOutputs <- if inputSource == "collaterals"
+        then o .:? "outputs" .!= [] >>= traverse decodeOutput
+        else pure $ snd <$> outputs tx
+    pure $ withOutputScripts regularOutputs tx
 
 decodeTransaction
     :: Json.Key
