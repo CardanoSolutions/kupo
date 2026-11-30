@@ -1,0 +1,123 @@
+{
+  "id": "ead76eeead7a2a6a12f6e713d13069641743f1bd25366140d2720441c7499479",
+  "spends": "inputs",
+  "inputs": [
+    {
+      "transaction": {
+        "id": "9389918bc070874691a3cf619e35b7d9bfa0bbae3ef2737dfa58069794cf477a"
+      },
+      "index": 0
+    },
+    {
+      "transaction": {
+        "id": "9389918bc070874691a3cf619e35b7d9bfa0bbae3ef2737dfa58069794cf477a"
+      },
+      "index": 2
+    }
+  ],
+  "outputs": [
+    {
+      "address": "addr_test1vpu4a2nuey87age2wye8yel6w2dkh6kxvttfel0ds5zuwsc448rrz",
+      "value": {
+        "ada": {
+          "lovelace": 48000000
+        }
+      },
+      "script": {
+        "language": "native",
+        "json": {
+          "clause": "signature",
+          "from": "050bd85234ac618c30acd686640da59d87ecd64c6fa6c7bb9837e23a"
+        }
+      }
+    }
+  ],
+  "scriptIntegrityHash": "3353fe522d33ed63beab1b1c3f6157c00441a3b279c933e27ebef45e072b2f61",
+  "collaterals": [
+    {
+      "transaction": {
+        "id": "9389918bc070874691a3cf619e35b7d9bfa0bbae3ef2737dfa58069794cf477a"
+      },
+      "index": 1
+    }
+  ],
+  "collateralReturn": {
+    "address": "addr_test1vpu4a2nuey87age2wye8yel6w2dkh6kxvttfel0ds5zuwsc448rrz",
+    "value": {
+      "ada": {
+        "lovelace": 7000000
+      }
+    }
+  },
+  "totalCollateral": {
+    "ada": {
+      "lovelace": 3000000
+    }
+  },
+  "fee": {
+    "ada": {
+      "lovelace": 2000000
+    }
+  },
+  "subTransactions": [
+    {
+      "id": "7c078927b857dc9b93ca1574f60a5054d1ff6e9e93885d48ea5339f879ace2ad",
+      "inputs": [
+        {
+          "transaction": {
+            "id": "9389918bc070874691a3cf619e35b7d9bfa0bbae3ef2737dfa58069794cf477a"
+          },
+          "index": 3
+        }
+      ],
+      "outputs": [
+        {
+          "address": "addr_test1vpu4a2nuey87age2wye8yel6w2dkh6kxvttfel0ds5zuwsc448rrz",
+          "value": {
+            "ada": {
+              "lovelace": 30000000
+            }
+          },
+          "script": {
+            "language": "native",
+            "json": {
+              "clause": "signature",
+              "from": "6a39028f38f01683cfc0e2b5c1f0a495b023b501cd3523f001a31ca8"
+            }
+          }
+        }
+      ],
+      "signatories": [
+        {
+          "key": "6d3e956f7253b08f21625d3cbbcfe7a76d4bebceccc67223401b3d58e1458473",
+          "signature": "61369759bdf37f67965ed37f251a54f6b79ba77d78f830af4b40f3f1df757fbecd04e8007ed9728fc89049c43b9dc523554d29d52b13f17875918e2b1d39ea00"
+        }
+      ]
+    }
+  ],
+  "signatories": [
+    {
+      "key": "6d3e956f7253b08f21625d3cbbcfe7a76d4bebceccc67223401b3d58e1458473",
+      "signature": "c24a0a853b8c27d42be309214228a5862574ad557d0c0280a0da9cace4aa4293787b9cecbf1cbf719545f529fdcaf759ea3c38d30bb6896e36de6252d3dbbc08"
+    }
+  ],
+  "scripts": {
+    "3a888d65f16790950a72daee1f63aa05add6d268434107cfa5b67712": {
+      "language": "plutus:v2",
+      "cbor": "480100002221200101"
+    }
+  },
+  "redeemers": [
+    {
+      "validator": {
+        "index": 0,
+        "purpose": "spend"
+      },
+      "redeemer": "00",
+      "executionUnits": {
+        "memory": 500000,
+        "cpu": 1000000
+      }
+    }
+  ]
+}
