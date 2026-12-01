@@ -13,8 +13,16 @@ import Data.Aeson.Lens
     ( _Array
     , key
     )
+import Kupo.Data.Cardano
+    ( getScript
+    , hashScript
+    )
 import Kupo.Data.Hydra
     ( decodeHydraMessage
+    , decodePartialTransaction
+    )
+import Kupo.Data.PartialBlock
+    ( PartialTransaction (..)
     )
 import System.Directory
     ( listDirectory
@@ -22,8 +30,11 @@ import System.Directory
 import Test.Hspec
     ( Spec
     , context
+    , it
     , parallel
     , runIO
+    , shouldBe
+    , shouldSatisfy
     )
 import Test.Hspec.QuickCheck
     ( prop
@@ -43,6 +54,7 @@ import Test.QuickCheck.Monadic
 
 import qualified Data.Aeson as Json
 import qualified Data.Aeson.Types as Json
+import qualified Data.Map as Map
 import System.FilePath
     ( (</>)
     )
@@ -56,6 +68,16 @@ spec = parallel $ do
           prop "can decode test vectors" $ do
               withNumTests 1 $
                   conjoin $ map (prop_canDecodeFile (mapM decodeHydraMessage . getSamples)) files
+
+      context "decodePartialTransaction" $ do
+          let file = "./test/vectors/hydra/hydra-node/golden/ReasonablySized (SubmitTxRequest (Tx ConwayEra)).json"
+          samples <- runIO $ maybe (error "Failed to decode JSON") getSamples <$> Json.decodeFileStrict file
+          it "collects the reference scripts in the outputs, as the node-to-client path does" $ do
+              let txs = either (error . toText) identity $ traverse (Json.parseEither decodePartialTransaction) samples
+              let referenceScripts tx = [ hashScript script | (_, output) <- outputs tx, Just script <- [getScript output] ]
+              concatMap referenceScripts txs `shouldSatisfy` (not . null)
+              [ scriptHash | tx <- txs, scriptHash <- referenceScripts tx, not $ Map.member scriptHash (scripts tx) ]
+                  `shouldBe` []
 
 prop_canDecodeFile
     :: (Json.Value -> Json.Parser b)

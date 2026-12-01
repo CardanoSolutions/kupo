@@ -22,7 +22,6 @@ import Cardano.Ledger.Api
     , inputsTxBodyL
     , outputsTxBodyL
     , rdmrsTxWitsL
-    , scriptTxWitsL
     , witsTxL
     )
 import Cardano.Ledger.Conway.Scripts
@@ -40,21 +39,23 @@ import Data.Aeson
     )
 import Kupo.Data.Cardano
     ( BinaryData
+    , Block
     , BlockNo (..)
     , Datum (..)
     , Input
+    , IsBlock (..)
     , Output
     , OutputIndex
     , OutputReference
     , Script
     , SlotNo (..)
     , Tip
+    , Transaction (..)
     , TransactionId
     , Value
     , binaryDataFromBytes
     , fromConwayData
     , fromConwayOutput
-    , fromConwayScript
     , getOutputIndex
     , getTransactionId
     , mkOutput
@@ -225,7 +226,7 @@ decodePartialTransaction = Json.withObject "PartialTransaction" $ \o -> do
                 )
                 mempty
                 (unRedeemers $ wits' ^. rdmrsTxWitsL)
-        , scripts = Map.map fromConwayScript (wits' ^. scriptTxWitsL)
+        , scripts = witnessedScripts @Block (TransactionConway tx)
         , metadata = Nothing
         , appliedSubTransactions = []
         , unappliedSubTransactions = []

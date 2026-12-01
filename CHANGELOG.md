@@ -41,6 +41,8 @@
 
 - Kupo now limits the statistics scan of SQLite's `PRAGMA optimize`, which it runs at start-up, after `kupo copy` and on every garbage collection pass. On large databases the unbounded scan could take hours and stall chain sync. See https://github.com/CardanoSolutions/kupo/issues/209.
 
+- When following a Hydra head, Kupo now also indexes the reference scripts created in transaction outputs and the native scripts in transaction auxiliary data, as it does when connected to a node. Before, it indexed only the scripts in the transaction witness set, so a pattern that matches one of those other script hashes found nothing.
+
 #### Removed
 
 N/A
