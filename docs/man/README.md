@@ -7,7 +7,7 @@ kupo - Fast, lightweight & configurable chain-index for Cardano.
 
 # SYNOPSIS
 **kupo**\
-    (--node-socket *FILEPATH* --node-config *FILEPATH* | --ogmios-host *IPv4* --ogmios-port *TCP/PORT* | --hydra-host *IPv4* --hydra-port *TCP/PORT | --read-only)\
+    (--node-socket *FILEPATH* --node-config *FILEPATH* | --node-host *IPv4* --node-port *TCP/PORT* --network (mainnet|preprod|preview) | --ogmios-host *IPv4* --ogmios-port *TCP/PORT* | --hydra-host *IPv4* --hydra-port *TCP/PORT | --read-only)\
     (--workdir *DIRECTORY* | --in-memory)\
     [--host *IPv4*] [--port *TCP/PORT*]\
     [--since *POINT*]\
@@ -32,12 +32,31 @@ kupo - Fast, lightweight & configurable chain-index for Cardano.
 **--node-socket**
 :   Path to the Cardano node domain socket file.
 
-    (**NOTE**: Unused when connecting to Ogmios or Hydra)
+    (**NOTE**: Unused when connecting to a remote node, Ogmios or Hydra)
 
 **--node-config**
 :   Path to the Cardano node configuration file.
 
-    (**NOTE**: Unused when connecting to Ogmios or Hydra)
+    (**NOTE**: Unused when connecting to a remote node, Ogmios or Hydra)
+
+**--node-host**
+:   Host address of remote node (cardano-node or Amaru).
+
+    (**NOTE**: Unused when connecting to a local Cardano node, Ogmios or Hydra)
+
+**--node-port**
+:   Port of remote node (cardano-node or Amaru).
+
+    (**NOTE**: Unused when connecting to a local Cardano node, Ogmios or Hydra)
+
+**--network**
+:   The cardano network that the remote node is running.
+
+    (**NOTE**: Unused when connecting to a local Cardano node, Ogmios or Hydra)
+
+    - *mainnet*
+    - *preprod*
+    - *preview*
 
 **--ogmios-host**
 :   Ogmios' host address.
@@ -263,6 +282,14 @@ kupo - Fast, lightweight & configurable chain-index for Cardano.
   --defer-db-indexes \
   --since origin \
   --prune-utxo
+
+**kupo**\
+  --node-host my-amaru.io \
+  --node-port 3001 \
+  --network preprod
+  --workdir $HOME/.cache/kupo \
+  --match * \
+  --since origin \
 
 **kupo**\
   --ogmios-host ogmios-api.mainnet.dandelion.link\

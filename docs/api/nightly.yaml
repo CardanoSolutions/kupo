@@ -96,9 +96,9 @@ info:
     # Getting started
 
     Kupo connects to a _local [cardano-node](https://github.com/input-output-hk/cardano-node/)_
-    in order to receive information from the blockchain. It goes without saying
-    that an up-and-running cardano-node (or an equivalent Ogmios connection) is
-    required to run Kupo!
+    or a remote node (cardano-node or [Amaru](https://github.com/pragma-org/amaru))
+    or an Ogmios instance
+    in order to receive information from the blockchain.
 
     A single Kupo server is meant to build an index for a specific set of outputs.
     Outputs are matched according to flexible patterns. Once
@@ -106,7 +106,7 @@ info:
     instance, it is possible to synchronize all addresses associated with a
     given stake key (e.g.  `stake_vkh14hkp0sncfkt76spuqydtww4r900hfmsseezztzlh9sjkkjx6d7q`).
 
-    Provided that the configuration and IPC socket for a cardano-node are
+    If the configuration and IPC socket for a local cardano-node are
     available in `some-folder/cardano-node`, one can start a Kupo server as
     follows:
 
@@ -114,6 +114,22 @@ info:
     $ kupo \
       --node-socket some-folder/cardano-node/node.socket \
       --node-config some-folder/cardano-node/config.json \
+      --since origin \
+      --defer-db-indexes \
+      --match "*/stake_vkh14hkp0sncfkt76spuqydtww4r900hfmsseezztzlh9sjkkjx6d7q" \
+      --in-memory
+    ```
+
+    Alternatively, it is possible to start a Kupo server that connects to a
+    local or remote node, using the node-to-node protocol. In this case the node
+    can be Amaru or cardano-node. The server should then be started something
+    like this:
+
+    ```console
+    $ kupo \
+      --node-host 192.168.0.55 \
+      --node-port 9876 \
+      --network mainnet \
       --since origin \
       --defer-db-indexes \
       --match "*/stake_vkh14hkp0sncfkt76spuqydtww4r900hfmsseezztzlh9sjkkjx6d7q" \
@@ -219,11 +235,13 @@ info:
 
     ## --ogmios-host {hostname} / --ogmios-port {port-number}
 
-    So far, we've connected Kupo to a local cardano-node, using a unix domain
-    socket as a communication channel. However, Kupo can also connect through
+    So far, we've connected Kupo directly to a node (either a local
+    cardano-node, a remote cardano-node or Amaru). However, Kupo can also
+    connect through
     [Ogmios](https://github.com/CardanoSolutions/ogmios#readme); and this works
     for either a local or remote instance of Ogmios! To do so, simply swap the
-    `--node-socket` and `--node-config` options for `--ogmios-host` and
+    `--node-socket` and `--node-config` options, or the `--node-host`,
+    `--node-port` and `--network` options for `--ogmios-host` and
     `--ogmios-port`.
 
     For example:

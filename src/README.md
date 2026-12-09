@@ -2,8 +2,12 @@
 
 ## Overall architecture
 
-- a chain producer continuously reads blocks from the Cardano network (via a
-  Cardano node, Ogmios, or Hydra), into a mailbox
+- a chain producer continuously reads blocks (or headers, if node-to-node) from
+  the Cardano network (via a Cardano node, Amaru, Ogmios, or Hydra), into a
+  mailbox
+- if node-to-node, a block fetcher reads the headers from the mailbox, fetches
+  the corresponding blocks from the Cardano network, and puts the blocks in a
+  mailbox.
 - a consumer reads blocks from the mailbox, matches transactions against
   configured patterns and persists derived state to database,
 - the database holds checkpoints, outputs, datums, scripts, policies, and
@@ -16,6 +20,7 @@ flowchart TB
 
     subgraph Blockchain
       Node([cardano-node])
+      Amaru([Amaru])
       Ogmios([Ogmios])
       Hydra([Hydra])
     end
@@ -91,35 +96,48 @@ The lifecycle is orchestrated in `kupoWith`, which does the following:
 4. starts the producer/consumer/gardener/http server concurrently,
 5. installs graceful exception handling and signal-aware shutdown behavior.
 
-This is the fundamental execution model: Kupo is not a single linear process; it is a concurrently running system with independent components communicating through shared state and STM primitives.
+This is the fundamental execution model: Kupo is not a single linear process;
+it is a concurrently running system with independent components communicating
+through shared state and STM primitives.
 
 ## Chain producer abstraction
 
 Kupo supports multiple ways to obtain blocks from the network:
 
-- `CardanoNode`: direct connection to a running Cardano node using the local socket,
+- `CardanoNode`: direct connection to a running Cardano node using the local
+  socket,
+- `CardanoNodeToNode`: remote (node-to-node) connection to a node (Amaru or
+  cardano-node)
 - `Ogmios`: connect via Ogmios WebSocket or HTTP adapters,
 - `Hydra`: use Hydra-specific chain-sync logic,
-- `ReadOnlyReplica`: does not produce blocks; it serves health and query endpoints over a snapshot database only.
+- `ReadOnlyReplica`: does not produce blocks; it serves health and query
+  endpoints over a snapshot database only.
 
-The producer abstraction hides the actual transport behind `newProducer`, `withFetchBlockClient`, and `newFetchTipClient`. This keeps the rest of the application largely transport-agnostic.
+The producer abstraction hides the actual transport behind `newProducer`,
+`withFetchBlockClient`, and `newFetchTipClient`. This keeps the rest of the
+application largely transport-agnostic.
 
 ## Concurrency model and the mailbox
 
-The main performance and correctness mechanism is the `Mailbox` abstraction in `src/Kupo/App/Mailbox.hs`.
+The main performance and correctness mechanism is the `Mailbox` abstraction in
+`src/Kupo/App/Mailbox.hs`.
 
 This mailbox distinguishes between:
 
 - high-frequency messages: blocks arriving continuously from the chain producer,
 - intermittent messages: one-off rollback notifications or transformation events.
 
-The producer pushes block messages into a bounded `TBQueue`, while rollback requests are represented as a `TMVar` so they can preempt the normal data flow.
+The producer pushes block messages into a bounded `TBQueue`, while rollback
+requests are represented as a `TMVar` so they can preempt the normal data flow.
 
 The logic is:
 
-- if a queue of blocks is pending, it drains the entire batch in one atomic step,
-- if no block queue is pending but a rollback message exists, it returns that rollback signal,
-- the ordering guarantees that block processing and rollback handling do not interleave unpredictably.
+- if a queue of blocks is pending, it drains the entire batch in one atomic
+  step,
+- if no block queue is pending but a rollback message exists, it returns that
+  rollback signal,
+- the ordering guarantees that block processing and rollback handling do not
+  interleave unpredictably.
 
 
 ```mermaid
@@ -362,18 +380,17 @@ in the mailbox.
 TODO: what happens when it receives rollback from network? What is
 forcedRollback (from HTTP?)
 
-## Cardano Node-to-Node
+## Cardano Node-to-Node (also for Amaru)
 
-The difference here is that the node-to-node ChainSync mini-protocol produces headers only.
+The difference here is that the node-to-node ChainSync mini-protocol produces
+headers only.
 
-The block producer will therefore need an additional step:
+Hence there is an additional step:
 
-- chain sync will not put blocks directly into the block mailbox used by the
-  consumer, but will put headers into a separate header mailbox.
-- an additional thread will read headers from the header mailbox, perform block
-  fetches, and put the resulting blocks in the block mailbox.
-
-TODO: where do I insert this additional component?
+- chain sync does not put blocks directly into the block mailbox used by the
+  consumer, but puts headers into a separate header mailbox.
+- an additional thread reads headers from the header mailbox, performs block
+  fetches, and puts the resulting blocks in the block mailbox.
 
 ## Health, status, and HTTP-facing model
 

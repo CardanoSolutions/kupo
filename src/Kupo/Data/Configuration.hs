@@ -138,17 +138,12 @@ data ChainProducer params
         , nodeConfig :: !FilePath
         , networkParameters :: params
         }
-      | CardanoNodeToNode
+    | CardanoNodeToNode -- also works with Amaru
         { nodeHost :: !String
         , nodePort :: !Int
         , nodeNetwork :: Network
         , networkParameters :: params
         }
---    | Amaru
---        { amaruHost :: !String
---        , amaruPort :: !Int
---        , networkParameters :: params
---        }
     | Ogmios
         { ogmiosHost :: !String
         , ogmiosPort :: !Int
