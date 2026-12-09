@@ -181,6 +181,9 @@ import Ouroboros.Consensus.Block.Abstract
 import Ouroboros.Network.Protocol.Handshake
     ( HandshakeProtocolError (..)
     )
+import Ouroboros.Network.Protocol.Limits
+    ( ProtocolLimitFailure (..)
+    )
 import System.IO.Error
     ( isDoesNotExistError
     )
@@ -215,6 +218,7 @@ withExceptionHandler tr ConnectionStatusToggle{toggleDisconnected} io =
         = handle (onHandshakeException @v)
         . handle (onRetryableException 5 isRetryableIOException)
         . handle (onRetryableException 5 isRetryableMuxError)
+        . handle (onRetryableException 5 isRetryableProtocolLimitFailure)
         . handle (onRetryableException 5 isRetryableConnectionException)
         . handle (onRetryableException 0 isRetryableIntersectionNotFoundException)
         . (`onException` toggleDisconnected)
@@ -242,6 +246,11 @@ withExceptionHandler tr ConnectionStatusToggle{toggleDisconnected} io =
             Mux.SDUWriteTimeout -> True
             Mux.IOException e _ -> isRetryableIOException e
             _notRetryable -> False
+
+    isRetryableProtocolLimitFailure :: ProtocolLimitFailure -> Bool
+    isRetryableProtocolLimitFailure = \case
+        ExceededTimeLimit{} -> True
+        _ -> False
 
     isRetryableConnectionException :: ConnectionException -> Bool
     isRetryableConnectionException = \case
