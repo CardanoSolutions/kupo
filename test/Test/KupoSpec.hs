@@ -234,7 +234,7 @@ spec = skippableContext "End-to-end" $ do
             healthCheck (serverHost cfg) (serverPort cfg)
 
     forM_ eraBoundaries $ \(era, point) ->
-        endToEnd ("Non-Amaru: quick sync through " <> era) $ \(configure, runSpec, HttpClient{..}) -> do
+        endToEnd ("Pre-Amaru: quick sync through " <> era) $ \(configure, runSpec, HttpClient{..}) -> do
             (cfg, env) <- configure $ \defaultCfg -> defaultCfg
                 { since = Just (SincePoint point)
                 , patterns = fromList [MatchAny IncludingBootstrap]
@@ -245,7 +245,7 @@ spec = skippableContext "End-to-end" $ do
                 waitSlot (> (cp + 1_000))
                 healthCheck (serverHost cfg) (serverPort cfg)
 
-    endToEnd ("quick sync through post-Amaru") $ \(configure, runSpec, HttpClient{..}) -> do
+    endToEnd ("quick sync through Post-Amaru") $ \(configure, runSpec, HttpClient{..}) -> do
         (cfg, env) <- configure $ \defaultCfg -> defaultCfg
             { since = Just (SincePoint firstAmaruPoint)
             , patterns = fromList [MatchAny OnlyShelley]
@@ -316,16 +316,17 @@ spec = skippableContext "End-to-end" $ do
             }
         shouldThrowTimeout @ConflictingOptionsException 1 (runSpec env)
 
-    endToEnd "Can prune utxo on-the-fly" $ \(configure, runSpec, HttpClient{..}) -> do
-        (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint somePoint)
-            , patterns = fromList [MatchAny OnlyShelley]
-            , inputManagement = RemoveSpentInputs
-            }
-        runSpec env 30 $ do
-            waitSlot (> 50_000)
-            matches <- getAllMatches NoStatusFlag AsReference
-            all (isNothing . spentAt) matches `shouldBe` True
+    forM_ [("Pre-Amaru", somePoint), ("Post-Amaru", firstAmaruPoint)] $ \(period, point) ->
+        endToEnd ("Can prune utxo on-the-fly " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
+            (_, env) <- configure $ \defaultCfg -> defaultCfg
+                { since = Just (SincePoint point)
+                , patterns = fromList [MatchAny OnlyShelley]
+                , inputManagement = RemoveSpentInputs
+                }
+            runSpec env 30 $ do
+                waitSlot (> 50_000)
+                matches <- getAllMatches NoStatusFlag AsReference
+                all (isNothing . spentAt) matches `shouldBe` True
 
     endToEnd "Retrieve checkpoints and ancestors" $ \(configure, runSpec, HttpClient{..}) -> do
         (_, env) <- configure $ \defaultCfg -> defaultCfg
@@ -335,7 +336,7 @@ spec = skippableContext "End-to-end" $ do
             }
         let slot = getPointSlotNo
         runSpec env 5 $ do
-            waitSlot (> (getPointSlotNo somePointSuccessor))
+            waitSlot (> (slot somePointSuccessor))
             getCheckpointBySlot GetCheckpointStrict (slot somePoint)
                 `shouldReturn` Just somePoint
             getCheckpointBySlot GetCheckpointStrict (prev (slot somePoint))
