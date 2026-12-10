@@ -47,6 +47,7 @@ eraBoundaries =
     , ("Mary", lastAllegraPoint)
     , ("Alonzo", lastMaryPoint)
     , ("Babbage", lastAlonzoPoint)
+    , ("Conway", lastBabbagePoint)
     ]
 
 -- | Last point of the Byron era
@@ -92,6 +93,24 @@ lastAlonzoPoint = pointFromRow $ Checkpoint
         3542390
     , checkpointHeaderHash = unsafeDecodeBase16
         "f93e682d5b91a94d8660e748aef229c19cb285bfb9830db48941d6a78183d81f"
+    }
+
+-- | Last point of the Babbage era
+lastBabbagePoint :: Point
+lastBabbagePoint = pointFromRow $ Checkpoint
+    { checkpointSlotNo =
+        68774372
+    , checkpointHeaderHash = unsafeDecodeBase16
+        "36f5b4a370c22fd4a5c870248f26ac72c0ac0ecc34a42e28ced1a4e15136efa4"
+    }
+
+-- | First usable Amaru point (bootstrap with epoch 270)
+firstAmaruPoint :: Point
+firstAmaruPoint = pointFromRow $ Checkpoint
+    { checkpointSlotNo =
+        114998370
+    , checkpointHeaderHash = unsafeDecodeBase16
+        "c1faedf24efaf5ebaab5f149a63ce7f65c3f4bf05a34dddb86435b2e7355f574"
     }
 
 -- | Some point that actually doesn't exist on chain. Useful to test failures to find

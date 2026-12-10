@@ -128,7 +128,9 @@ import Test.Kupo.App.Http.Client
     )
 import Test.Kupo.Fixture
     ( eraBoundaries
+    , firstAmaruPoint
     , lastAlonzoPoint
+    , lastBabbagePoint
     , lastByronPoint
     , someDatumInOutput
     , someDatumInOutputHash
@@ -223,8 +225,8 @@ spec = skippableContext "End-to-end" $ do
     endToEnd "in-memory" $ \(configure, runSpec, HttpClient{..}) -> do
         (cfg, env) <- configure $ \defaultCfg -> defaultCfg
             { databaseLocation = InMemory Nothing
-            , since = Just (SincePoint lastByronPoint)
-            , patterns = fromList [MatchAny IncludingBootstrap]
+            , since = Just (SincePoint firstAmaruPoint)
+            , patterns = fromList [MatchAny OnlyShelley]
             , deferIndexes = SkipNonEssentialIndexes
             }
         runSpec env 10 $ do
@@ -232,7 +234,7 @@ spec = skippableContext "End-to-end" $ do
             healthCheck (serverHost cfg) (serverPort cfg)
 
     forM_ eraBoundaries $ \(era, point) ->
-        endToEnd ("quick sync through " <> era) $ \(configure, runSpec, HttpClient{..}) -> do
+        endToEnd ("Non-Amaru: quick sync through " <> era) $ \(configure, runSpec, HttpClient{..}) -> do
             (cfg, env) <- configure $ \defaultCfg -> defaultCfg
                 { since = Just (SincePoint point)
                 , patterns = fromList [MatchAny IncludingBootstrap]
@@ -242,6 +244,17 @@ spec = skippableContext "End-to-end" $ do
                 cp <- maximum . (<> [0]) . fmap getPointSlotNo <$> listCheckpoints
                 waitSlot (> (cp + 1_000))
                 healthCheck (serverHost cfg) (serverPort cfg)
+
+    endToEnd ("quick sync through post-Amaru") $ \(configure, runSpec, HttpClient{..}) -> do
+        (cfg, env) <- configure $ \defaultCfg -> defaultCfg
+            { since = Just (SincePoint firstAmaruPoint)
+            , patterns = fromList [MatchAny OnlyShelley]
+            , deferIndexes = SkipNonEssentialIndexes
+            }
+        runSpec env 5 $ do
+            cp <- maximum . (<> [0]) . fmap getPointSlotNo <$> listCheckpoints
+            waitSlot (> (cp + 1_000))
+            healthCheck (serverHost cfg) (serverPort cfg)
 
     endToEnd "Can't start the server on a fresh new db without explicit point" $ \(configure, runSpec, _) -> do
         (_, env) <- configure $ \defaultCfg -> defaultCfg
