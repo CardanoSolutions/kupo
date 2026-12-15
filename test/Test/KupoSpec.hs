@@ -129,9 +129,12 @@ import Test.Kupo.App.Http.Client
 import Test.Kupo.Fixture
     ( eraBoundaries
     , firstAmaruPoint
+    , secondAmaruPoint
+    , thirdAmaruPoint
     , lastAlonzoPoint
-    , lastBabbagePoint
     , lastByronPoint
+    , someDatumInAmaru
+    , someDatumInAmaruHash
     , someDatumInOutput
     , someDatumInOutputHash
     , someDatumInWitness
@@ -328,51 +331,56 @@ spec = skippableContext "End-to-end" $ do
                 matches <- getAllMatches NoStatusFlag AsReference
                 all (isNothing . spentAt) matches `shouldBe` True
 
-    endToEnd "Retrieve checkpoints and ancestors" $ \(configure, runSpec, HttpClient{..}) -> do
-        (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint somePointAncestor)
-            , patterns = fromList [MatchAny OnlyShelley]
-            , inputManagement = RemoveSpentInputs
-            }
-        let slot = getPointSlotNo
-        runSpec env 5 $ do
-            waitSlot (> (slot somePointSuccessor))
-            getCheckpointBySlot GetCheckpointStrict (slot somePoint)
-                `shouldReturn` Just somePoint
-            getCheckpointBySlot GetCheckpointStrict (prev (slot somePoint))
-                `shouldReturn` Nothing
-            getCheckpointBySlot GetCheckpointStrict (slot somePointSuccessor)
-                `shouldReturn` Just somePointSuccessor
-            getCheckpointBySlot GetCheckpointStrict  (prev (slot somePointSuccessor))
-                `shouldReturn` Nothing
-            getCheckpointBySlot GetCheckpointClosestAncestor (prev (slot somePointSuccessor))
-                `shouldReturn` Just somePoint
+    forM_
+        [("Pre-Amaru", somePointAncestor, somePoint, somePointSuccessor)
+        ,("Post-Amaru", firstAmaruPoint, secondAmaruPoint, thirdAmaruPoint)
+        ] $ \(period, pointAncestor, point, pointSuccessor) ->
+            endToEnd ("Retrieve checkpoints and ancestors " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
+                (_, env) <- configure $ \defaultCfg -> defaultCfg
+                    { since = Just (SincePoint pointAncestor)
+                    , patterns = fromList [MatchAny OnlyShelley]
+                    , inputManagement = RemoveSpentInputs
+                    }
+                let slot = getPointSlotNo
+                runSpec env 5 $ do
+                    waitSlot (> (slot pointSuccessor))
+                    getCheckpointBySlot GetCheckpointStrict (slot point)
+                        `shouldReturn` Just point
+                    getCheckpointBySlot GetCheckpointStrict (prev (slot point))
+                        `shouldReturn` Nothing
+                    getCheckpointBySlot GetCheckpointStrict (slot pointSuccessor)
+                        `shouldReturn` Just pointSuccessor
+                    getCheckpointBySlot GetCheckpointStrict  (prev (slot pointSuccessor))
+                        `shouldReturn` Nothing
+                    getCheckpointBySlot GetCheckpointClosestAncestor (prev (slot pointSuccessor))
+                        `shouldReturn` Just point
 
-    endToEnd "Retrieve datums associated with datum hashes" $ \(configure, runSpec, HttpClient{..}) -> do
-        (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint lastAlonzoPoint)
-            , patterns = fromList [MatchAny OnlyShelley]
-            }
+    forM_
+        [("Pre-Amaru",  lastAlonzoPoint, someDatumInWitnessHash, someDatumInWitness)
+        ,("Pre-Amaru",  lastAlonzoPoint, someDatumInOutputHash,  someDatumInOutput)
+        ,("Post-Amaru", firstAmaruPoint, someDatumInAmaruHash,   someDatumInAmaru)
+        ] $ \(period, sincePoint, datumHash, datumBinary) ->
+            endToEnd ("Retrieve datums associated with datum hashes " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
+                (_, env) <- configure $ \defaultCfg -> defaultCfg
+                    { since = Just (SincePoint sincePoint)
+                    , patterns = fromList [MatchAny OnlyShelley]
+                    }
 
-        let extractInline = mapMaybe $ \Result { datum } ->
-                case datum of
-                  Reference (Right binaryData) -> Just binaryData
-                  Inline (Right binaryData) -> Just binaryData
-                  _ -> Nothing
+                let extractInline = mapMaybe $ \Result { datum } ->
+                        case datum of
+                          Reference (Right binaryData) -> Just binaryData
+                          Inline (Right binaryData) -> Just binaryData
+                          _ -> Nothing
 
-        runSpec env 20 $ do
-            waitDatum someDatumInWitnessHash
-                `shouldReturn` someDatumInWitness
-            waitDatum someDatumInOutputHash
-                `shouldReturn` someDatumInOutput
+                runSpec env 20 $ do
+                    waitDatum datumHash
+                        `shouldReturn` datumBinary
 
-            whenRefs <- getAllMatches NoStatusFlag AsReference <&> extractInline
-            whenRefs `shouldSatisfy` notElem someDatumInWitness
-            whenRefs `shouldSatisfy` notElem someDatumInOutput
+                    whenRefs <- getAllMatches NoStatusFlag AsReference <&> extractInline
+                    whenRefs `shouldSatisfy` notElem datumBinary
 
-            whenInline <- getAllMatches NoStatusFlag InlineAll <&> extractInline
-            whenInline `shouldSatisfy` elem someDatumInWitness
-            whenInline `shouldSatisfy` elem someDatumInOutput
+                    whenInline <- getAllMatches NoStatusFlag InlineAll <&> extractInline
+                    whenInline `shouldSatisfy` elem datumBinary
 
     endToEnd "Retrieve scripts associated with script hashes" $ \(configure, runSpec, HttpClient{..}) -> do
         (_, env) <- configure $ \defaultCfg -> defaultCfg

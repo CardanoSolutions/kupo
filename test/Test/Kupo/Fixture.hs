@@ -104,13 +104,32 @@ lastBabbagePoint = pointFromRow $ Checkpoint
         "36f5b4a370c22fd4a5c870248f26ac72c0ac0ecc34a42e28ced1a4e15136efa4"
     }
 
--- | First usable Amaru point (bootstrap with epoch 270)
+-- | First usable Amaru point (when bootstrap with epoch 270)
+-- Is also first point in epoch 270
 firstAmaruPoint :: Point
 firstAmaruPoint = pointFromRow $ Checkpoint
     { checkpointSlotNo =
-        114998370
+        114998417
     , checkpointHeaderHash = unsafeDecodeBase16
-        "c1faedf24efaf5ebaab5f149a63ce7f65c3f4bf05a34dddb86435b2e7355f574"
+        "1c81900b32da59eee728d68843822a4a69c5e23570abcafe65a28b7973e91868"
+    }
+
+-- | Successor of firstAmaruPoint
+secondAmaruPoint :: Point
+secondAmaruPoint = pointFromRow $ Checkpoint
+    { checkpointSlotNo =
+        114998457
+    , checkpointHeaderHash = unsafeDecodeBase16
+        "97cb2559d13286ed1ea0e231ae72f2ce600c35fb835b88b4ec2e36eb4007a094"
+    }
+
+-- | Successor of secondAmaruPoint
+thirdAmaruPoint :: Point
+thirdAmaruPoint = pointFromRow $ Checkpoint
+    { checkpointSlotNo =
+        114998463
+    , checkpointHeaderHash = unsafeDecodeBase16
+        "ad38943b8571ceb2dc397cd068ee51f133df360c0dc5285fc45d8f7ebaff2e0a"
     }
 
 -- | Some point that actually doesn't exist on chain. Useful to test failures to find
@@ -175,7 +194,7 @@ someDatumInWitness = unsafeBinaryDataFromBytes $ unsafeDecodeBase16
 someDatumInWitnessHash :: DatumHash
 someDatumInWitnessHash = fromJust $ hashDatum $ Inline $ Right someDatumInWitness
 
--- Pre-image of 'someDatumHashInOutput'
+-- Pre-image of 'someDatumInOutputHash'
 someDatumInOutput :: BinaryData
 someDatumInOutput = unsafeBinaryDataFromBytes $ unsafeDecodeBase16
     "d8799f58200baae24a9c812b37f9d76eb577172ff6c7b147279499edfb7b9d2468c22ff75eff"
@@ -183,6 +202,23 @@ someDatumInOutput = unsafeBinaryDataFromBytes $ unsafeDecodeBase16
 -- A datum present in an output of a transaction near the beginning of the Babbage era.
 someDatumInOutputHash :: DatumHash
 someDatumInOutputHash = fromJust $ hashDatum $ Inline $ Right someDatumInOutput
+
+-- Pre-image of 'someDatumInAmaruHash'
+someDatumInAmaru :: BinaryData
+someDatumInAmaru = unsafeBinaryDataFromBytes $ unsafeDecodeBase16
+    "d8799f474e65776d616e35a5581c40436be9731691a4e93732aeb4d58f51d8f29a292657ed2\
+    \bbc99fdee5820ac35904d0b06b1f3c673a06c86dd93d0fc2a94d113980d786593fdca75ce7e\
+    \44581c4b99db8ea9b37eeb37b8dcd5aa5cb727d7a5b84725fe13ba2930c5675820e34527aaa\
+    \8133dc6a93e7fc87fb80b6e7ac57faeec1070e37883d2a55a9df554581c1324bd93c8da22b2\
+    \ca5ddcd78303b165c487e872a67cf31e93c7f48f582093afc6a736b35253b597134b252b1da\
+    \0b7434a3a0880e476715d7efc45a7e027581c498dddf68b1d481b5d85370089df9818534a2a\
+    \eaf081a082e2fd580d5820525858dffe7b5ce1c48517a124f6b805533b58852d7c5ddf7d3f9\
+    \d070715846b581c457c79972f73df9dd4d037ae30c3c16da84b80c92f8f7bb81c75ab7c5820\
+    \03bd683259fbc93ffd66b103fb543c99fec79410bcce7f8678e9d5419f464f91ff"
+
+-- A datum present in an output of a transaction within the Amaru-managed period
+someDatumInAmaruHash :: DatumHash
+someDatumInAmaruHash = fromJust $ hashDatum $ Inline $ Right someDatumInAmaru
 
 -- | A point on-chain located near (albeit before) groups of transaction carrying interesting
 -- scripts for:
