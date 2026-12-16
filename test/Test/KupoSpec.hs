@@ -149,6 +149,8 @@ import Test.Kupo.Fixture
     , somePointNearScripts
     , somePointSuccessor
     , somePolicyId
+    , someScriptInAmaru
+    , someScriptInAmaruHash
     , someScriptInMetadata
     , someScriptInMetadataHash
     , someScriptInOutput
@@ -382,30 +384,37 @@ spec = skippableContext "End-to-end" $ do
                     whenInline <- getAllMatches NoStatusFlag InlineAll <&> extractInline
                     whenInline `shouldSatisfy` elem datumBinary
 
-    endToEnd "Retrieve scripts associated with script hashes" $ \(configure, runSpec, HttpClient{..}) -> do
-        (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint somePointNearScripts)
-            , patterns = fromList [MatchAny OnlyShelley]
-            }
+    forM_
+        [("Pre-Amaru",  somePointNearScripts, someScriptInWitnessHash,  someScriptInWitness,  False)
+        ,("Pre-Amaru",  somePointNearScripts, someScriptInMetadataHash, someScriptInMetadata, False)
+        ,("Pre-Amaru",  somePointNearScripts, someScriptInOutputHash,   someScriptInOutput,   True)
+        ,("Post-Amaru", firstAmaruPoint,      someScriptInAmaruHash,    someScriptInAmaru,    True)
+        ] $ \(period, sincePoint, scriptHash, scriptBinary, checkMatches) ->
+            endToEnd ("Retrieve scripts associated with script hashes " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
+                (_, env) <- configure $ \defaultCfg -> defaultCfg
+                    { since = Just (SincePoint sincePoint)
+                    , patterns = fromList [MatchAny OnlyShelley]
+                    }
 
-        let extractInline = mapMaybe $ \Result { scriptReference } ->
-                case scriptReference of
-                  InlineScript script -> Just script
-                  _ -> Nothing
+                let extractInline = mapMaybe $ \Result { scriptReference } ->
+                        case scriptReference of
+                          InlineScript script -> Just script
+                          _ -> Nothing
 
-        runSpec env 20 $ do
-            waitScript someScriptInWitnessHash
-                `shouldReturn` someScriptInWitness
-            waitScript someScriptInMetadataHash
-                `shouldReturn` someScriptInMetadata
-            waitScript someScriptInOutputHash
-                `shouldReturn` someScriptInOutput
+                runSpec env 20 $ do
+                    waitScript scriptHash
+                        `shouldReturn` scriptBinary
 
-            whenRefs <- getAllMatches NoStatusFlag AsReference <&> extractInline
-            whenRefs `shouldSatisfy` notElem someScriptInOutput
+                    if
+                        checkMatches
+                    then do
+                        whenRefs <- getAllMatches NoStatusFlag AsReference <&> extractInline
+                        whenRefs `shouldSatisfy` notElem scriptBinary
 
-            whenInline <- getAllMatches NoStatusFlag InlineAll <&> extractInline
-            whenInline `shouldSatisfy` elem someScriptInOutput
+                        whenInline <- getAllMatches NoStatusFlag InlineAll <&> extractInline
+                        whenInline `shouldSatisfy` elem scriptBinary
+                    else
+                        pure ()
 
     endToEnd "Failing to insert patterns (failed to resolve point) doesn't disturb normal operations" $ \(configure, runSpec, HttpClient{..})  -> do
         (_, env) <- configure $ \defaultCfg -> defaultCfg
