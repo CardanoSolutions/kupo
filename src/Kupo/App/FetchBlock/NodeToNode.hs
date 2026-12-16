@@ -107,10 +107,16 @@ newFetchBlockClient headerMailbox blockMailbox = do
             handleBlock Nothing (WithMore _ rs) = do
                 pure (More rs)
 
+            handleBlock _ _ =
+                error "handleBlock: unexpected state"
+
             collectBlocks (Succ n) =
                 CollectBlocksPipelined
                     Nothing
-                    (\(More rs) -> fetchBlocks n rs)
+                    (\st -> case st of
+                        More rs -> fetchBlocks n rs
+                        _ -> error "collectBlocks: unexpected state"
+                    )
 
 -- | Build a node-to-node block-fetch client for individual on-demand requests.
 -- The request queue contains the point to fetch and the callback to receive the
