@@ -23,7 +23,8 @@ import Kupo.Control.MonadLog
     , defaultTracers
     )
 import Kupo.Data.Cardano
-    ( mkOutputReference
+    ( Network (..)
+    , mkOutputReference
     , pattern GenesisPoint
     , unsafeAssetNameFromBytes
     , unsafePolicyIdFromBytes
@@ -98,6 +99,15 @@ spec = parallel $ do
         , ( [ "--hydra-port", "4001" ]
           , shouldFail
           )
+        , ( [ "--amaru-host", "3001" ]
+          , shouldFail
+          )
+        , ( [ "--amaru-port", "3001" ]
+          , shouldFail
+          )
+        , ( [ "--network", "mainnet" ]
+          , shouldFail
+          )
         , ( defaultArgs
           , shouldParseAppConfiguration $ defaultConfiguration
             { chainProducer = CardanoNode
@@ -123,6 +133,17 @@ spec = parallel $ do
             { chainProducer = Hydra
                 { hydraHost = "localhost"
                 , hydraPort = 4001
+                }
+            , databaseLocation = InMemory Nothing
+            }
+          )
+        , ( defaultArgs'''
+          , shouldParseAppConfiguration $ defaultConfiguration
+            { chainProducer = CardanoNodeToNode
+                { nodeHost = "localhost"
+                , nodePort = 3001
+                , nodeNetwork = Preprod
+                , networkParameters = ()
                 }
             , databaseLocation = InMemory Nothing
             }
@@ -392,6 +413,14 @@ defaultArgs'' :: [String]
 defaultArgs'' =
     [ "--hydra-host", "localhost"
     , "--hydra-port", "4001"
+    , "--in-memory"
+    ]
+
+defaultArgs''' :: [String]
+defaultArgs''' =
+    [ "--node-host", "localhost"
+    , "--node-port", "3001"
+    , "--network", "preprod"
     , "--in-memory"
     ]
 

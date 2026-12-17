@@ -47,6 +47,11 @@ module Kupo.App.Database.SQLite
 
 import Kupo.Prelude
 
+import Control.Concurrent.MVar
+    ( MVar
+    , newMVar
+    , withMVar
+    )
 import Control.Exception
     ( IOException
     , handle
@@ -374,17 +379,26 @@ withLongLivedConnection tr (DBLock shortLived longLived) k file deferIndexes act
         databaseVersion conn >>= runMigrations tr conn
         installIndexes tr conn deferIndexes
         execute_ conn "PRAGMA foreign_keys = ON"
-        action (mkDatabase (contramap DatabaseConnection tr) ReadWrite k (bracketConnection conn))
+        transactionLock <- newMVar ()
+        action (mkDatabase
+            (contramap DatabaseConnection tr)
+            ReadWrite
+            k
+            (bracketConnection transactionLock conn))
   where
-    bracketConnection :: Connection -> (forall a. ((Connection -> IO a) -> IO a))
-    bracketConnection conn between =
-        bracket_
-            (do
-                atomically (writeTVar longLived True) -- acquire
-                atomically (readTVar shortLived >>= check . (== 0)) -- wait for read-write short-lived
-            )
-            (atomically $ writeTVar longLived False)
-            (between conn)
+    bracketConnection
+        :: MVar ()
+        -> Connection
+        -> (forall a. ((Connection -> IO a) -> IO a))
+    bracketConnection transactionLock conn between =
+        withMVar transactionLock $ \_ ->
+            bracket_
+                (do
+                    atomically (writeTVar longLived True) -- acquire
+                    atomically (readTVar shortLived >>= check . (== 0)) -- wait for read-write short-lived
+                )
+                (atomically $ writeTVar longLived False)
+                (between conn)
 
 -- | Create a Database pool that uses separate pools for `ReadOnly` and `ReadWrite` connections.
 -- This function creates a database file if it does not already exist.

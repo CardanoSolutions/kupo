@@ -11,6 +11,7 @@ module Kupo.App.Configuration
     , resolveNetworkParameters
     , parseNetworkParameters
     , nodeToClientVMin
+    , nodeToNodeVMin
 
     -- * Application Setup
     , startOrResume
@@ -46,6 +47,9 @@ import Kupo.Control.MonadLog
 import Kupo.Control.MonadOuroboros
     ( NodeToClientVersion (..)
     )
+import Kupo.Control.MonadOuroborosNtoN
+    ( NodeToNodeVersion (..)
+    )
 import Kupo.Control.MonadSTM
     ( MonadSTM (..)
     )
@@ -53,7 +57,8 @@ import Kupo.Control.MonadThrow
     ( MonadThrow (..)
     )
 import Kupo.Data.Cardano
-    ( Point
+    ( Network (..)
+    , Point
     , SlotNo (..)
     , getPointSlotNo
     , pointFromTip
@@ -61,10 +66,13 @@ import Kupo.Data.Cardano
 import Kupo.Data.Configuration
     ( ChainProducer (..)
     , Configuration (..)
+    , EpochSlots (..)
+    , NetworkMagic (..)
     , NetworkParameters (..)
     , NetworkParametersFromOgmios (..)
     , NetworkParametersFromOnDiskConfig (..)
     , Since (..)
+    , mkSystemStart
     )
 import Kupo.Data.FetchTip
     ( FetchTipClient
@@ -97,11 +105,24 @@ import qualified Network.WebSockets.Tls as WSS
 nodeToClientVMin :: NodeToClientVersion
 nodeToClientVMin = NodeToClientV_16
 
+nodeToNodeVMin :: NodeToNodeVersion
+nodeToNodeVMin = NodeToNodeV_14
+
 hydrateChainProducer :: ChainProducer () -> IO (ChainProducer (TMVar IO NetworkParameters))
 hydrateChainProducer = \case
     CardanoNode{nodeSocket, nodeConfig} -> do
         networkParameters <- liftIO newEmptyTMVarIO
         let chainProducer = CardanoNode{nodeSocket, nodeConfig, networkParameters}
+        resolveNetworkParameters chainProducer $> chainProducer
+
+    CardanoNodeToNode{nodeHost, nodePort, nodeNetwork} -> do
+        networkParameters <- liftIO newEmptyTMVarIO
+        let chainProducer = CardanoNodeToNode
+                { nodeHost
+                , nodePort
+                , nodeNetwork
+                , networkParameters
+                }
         resolveNetworkParameters chainProducer $> chainProducer
 
     Ogmios{ogmiosHost, ogmiosPort} -> do
@@ -126,6 +147,15 @@ resolveNetworkParameters = \case
             Just params -> do
                 pure $ Just params
 
+    CardanoNodeToNode{nodeNetwork, networkParameters} -> do
+        atomically (tryTakeTMVar networkParameters) >>= \case
+            Nothing -> do
+                handle (\(_ :: SomeException) -> pure Nothing) $ do
+                    let params = getNetworkParameters nodeNetwork
+                    atomically (putTMVar networkParameters params) $> Just params
+            Just params -> do
+                pure $ Just params
+
     Ogmios{ogmiosHost, ogmiosPort, networkParameters} -> do
         atomically (tryTakeTMVar networkParameters) >>= \case
             Nothing -> do
@@ -146,6 +176,23 @@ fetchNetworkParameters ws = do
     WS.sendJson ws $ encodeQueryNetworkGenesisConfiguration "byron"
     FromOgmios networkParameters <- WS.receiveJson ws Json.parseJSON
     pure networkParameters
+
+getNetworkParameters :: Network -> NetworkParameters
+getNetworkParameters Mainnet = NetworkParameters
+    { networkMagic = NetworkMagic 764824073
+    , systemStart = mkSystemStart 1506203091
+    , slotsPerEpoch = EpochSlots 21600
+    }
+getNetworkParameters Preview = NetworkParameters
+    { networkMagic = NetworkMagic 2
+    , systemStart = mkSystemStart 1666656000
+    , slotsPerEpoch = EpochSlots 4320
+    }
+getNetworkParameters Preprod = NetworkParameters
+    { networkMagic = NetworkMagic 1
+    , systemStart = mkSystemStart 1654041600
+    , slotsPerEpoch = EpochSlots 21600
+    }
 
 parseNetworkParameters :: FilePath -> IO NetworkParameters
 parseNetworkParameters configFile = runOrDie $ do
@@ -309,6 +356,9 @@ data TraceConfiguration where
     ConfigurationCardanoNode
         :: { nodeSocket :: FilePath, nodeConfig :: FilePath }
         -> TraceConfiguration
+    ConfigurationCardanoNodeToNode
+        :: { nodeHost :: String, nodePort :: Int, nodeNetwork :: Network }
+        -> TraceConfiguration
     ConfigurationPatterns
         :: { patterns :: Set Text }
         -> TraceConfiguration
@@ -329,11 +379,5 @@ instance ToJSON TraceConfiguration where
 
 instance HasSeverityAnnotation TraceConfiguration where
     getSeverityAnnotation = \case
-        ConfigurationNetwork{} -> Info
-        ConfigurationOgmios{} -> Info
-        ConfigurationHydra{} -> Info
-        ConfigurationCardanoNode{} -> Info
-        ConfigurationPatterns{} -> Info
-        ConfigurationCheckpointsForIntersection{} -> Info
-        ConfigurationMaxConcurrency{} -> Info
         ConfigurationInvalidOrMissingOption{} -> Error
+        _ -> Info

@@ -64,7 +64,9 @@ import Kupo.Control.MonadTime
     , secondsToDiffTime
     )
 import Kupo.Data.Cardano
-    ( pointFromText
+    ( Network
+    , networkFromString
+    , pointFromText
     , slotNoFromText
     )
 import Kupo.Data.Configuration
@@ -171,11 +173,21 @@ parserInfo = info (helper <*> parser) $ mempty
 
 chainProducerOption :: Parser (ChainProducer ())
 chainProducerOption =
-    cardanoNodeOptions <|> ogmiosOptions <|> hydraOptions <|> readOnlyReplicaFlag
+    cardanoNodeOptions
+      <|> cardanoNodeToNodeOptions
+      <|> ogmiosOptions
+      <|> hydraOptions
+      <|> readOnlyReplicaFlag
   where
     cardanoNodeOptions = CardanoNode
         <$> nodeSocketOption
         <*> nodeConfigOption
+        <*> pure ()
+
+    cardanoNodeToNodeOptions = CardanoNodeToNode
+        <$> nodeHostOption
+        <*> nodePortOption
+        <*> nodeNetworkOption
         <*> pure ()
 
     ogmiosOptions = Ogmios
@@ -202,6 +214,29 @@ nodeConfigOption = option str $ mempty
     <> metavar "FILEPATH"
     <> help "Path to the node configuration file."
     <> completer (bashCompleter "file")
+
+-- | [--node-host=IPv4]
+nodeHostOption :: Parser String
+nodeHostOption = option str $ mempty
+    <> long "node-host"
+    <> metavar "IPv4"
+    <> help "Node's host address."
+    <> completer (bashCompleter "hostname")
+
+-- | [--node-port=TCP/PORT]
+nodePortOption :: Parser Int
+nodePortOption = option auto $ mempty
+    <> long "node-port"
+    <> metavar "TCP/PORT"
+    <> help "Node's port."
+
+-- | --network=[mainnet|preprod|preview]
+nodeNetworkOption :: Parser Network
+nodeNetworkOption = option (maybeReader networkFromString) $ mempty
+    <> long "network"
+    <> metavar "NETWORK"
+    <> help "[mainnet|preprod|preview]"
+    <> completer (listCompleter ["mainnet","preview","preprod"])
 
 -- | --workdir=DIR | --in-memory | --postgres-url=URL
 databaseLocationOption :: Parser DatabaseLocation

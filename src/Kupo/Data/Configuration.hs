@@ -63,7 +63,8 @@ import Kupo.Control.MonadTime
     ( DiffTime
     )
 import Kupo.Data.Cardano
-    ( Point
+    ( Network
+    , Point
     , SlotNo
     , getPointSlotNo
     )
@@ -122,10 +123,8 @@ data Configuration = Configuration
 isReadOnlyReplica :: Configuration -> Bool
 isReadOnlyReplica Configuration{chainProducer} =
     case chainProducer of
-        CardanoNode{} -> False
-        Ogmios{} -> False
-        Hydra{} -> False
         ReadOnlyReplica{} -> True
+        _                 -> False
 
 -- | Where does kupo pulls its data from. Both 'cardano-node' and 'ogmios' are
 -- equivalent in the capabilities and information they offer; a cardano-node
@@ -137,6 +136,12 @@ data ChainProducer params
     = CardanoNode
         { nodeSocket :: !FilePath
         , nodeConfig :: !FilePath
+        , networkParameters :: params
+        }
+    | CardanoNodeToNode -- also works with Amaru
+        { nodeHost :: !String
+        , nodePort :: !Int
+        , nodeNetwork :: Network
         , networkParameters :: params
         }
     | Ogmios
@@ -264,6 +269,7 @@ data NetworkParameters = NetworkParameters
 
 deriving newtype instance ToJSON EpochSlots
 deriving newtype instance ToJSON NetworkMagic
+deriving instance ToJSON Network
 
 newtype NetworkParametersFromOnDiskConfig = FromOnDiskConfig NetworkParameters
 

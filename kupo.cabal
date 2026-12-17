@@ -60,6 +60,7 @@ library
       Kupo.App.Database
       Kupo.App.Database.Types
       Kupo.App.FetchBlock.Node
+      Kupo.App.FetchBlock.NodeToNode
       Kupo.App.FetchBlock.Ogmios
       Kupo.App.FetchTip.Node
       Kupo.App.FetchTip.Ogmios
@@ -72,6 +73,7 @@ library
       Kupo.Control.MonadDelay
       Kupo.Control.MonadLog
       Kupo.Control.MonadOuroboros
+      Kupo.Control.MonadOuroborosNtoN
       Kupo.Control.MonadSTM
       Kupo.Control.MonadThrow
       Kupo.Control.MonadTime
@@ -88,6 +90,7 @@ library
       Kupo.Data.Cardano.Metadata
       Kupo.Data.Cardano.MetadataHash
       Kupo.Data.Cardano.NativeScript
+      Kupo.Data.Cardano.Network
       Kupo.Data.Cardano.Output
       Kupo.Data.Cardano.OutputIndex
       Kupo.Data.Cardano.OutputReference
@@ -216,6 +219,7 @@ library
     , lens
     , lens-aeson
     , modern-uri
+    , network
     , network-mux
     , optparse-applicative
     , ouroboros-consensus
