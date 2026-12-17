@@ -137,7 +137,7 @@ thirdAmaruPoint = pointFromRow $ Checkpoint
 someNonExistingPoint :: Point
 someNonExistingPoint = pointFromRow $ Checkpoint
     { checkpointSlotNo =
-        14141414
+        514141414
     , checkpointHeaderHash = unsafeDecodeBase16
         "0000000000000000000000000000000000000000000000000000000000000000"
     }
@@ -587,6 +587,11 @@ somePolicyId :: PolicyId
 somePolicyId = unsafePolicyIdFromBytes $ unsafeDecodeBase16
     "e2bab64ca481afc5a695b7db22fd0a7df4bf930158dfa652fb337999"
 
+-- A policy id from tokens present in a transaction after Amaru
+amaruPolicyId :: PolicyId
+amaruPolicyId = unsafePolicyIdFromBytes $ unsafeDecodeBase16
+    "d2f08410f9f999b2afff902ec4ef47cc7b1677709887d20e0f13938f"
+
 -- A transaction present in the first Babbage blocks.
 someTransactionId :: TransactionId
 someTransactionId = unsafeTransactionIdFromBytes $ unsafeDecodeBase16
@@ -596,6 +601,16 @@ someTransactionId = unsafeTransactionIdFromBytes $ unsafeDecodeBase16
 someThirdTransactionId :: TransactionId
 someThirdTransactionId = unsafeTransactionIdFromBytes $ unsafeDecodeBase16
     "af00d298089ae72339de549fc50bf5cb2358c8ac76a4369e381a7f1483415f5e"
+
+-- A transaction present soon after firstAmaruPoint.
+amaruTransactionId :: TransactionId
+amaruTransactionId = unsafeTransactionIdFromBytes $ unsafeDecodeBase16
+    "ddef1e6636c272d3a3c5b75082e9d4e906deca6a0908e7248c120370451fa176"
+
+-- A transaction id present in a block at the 3rd position after firstAmaruPoint
+amaruThirdTransactionId :: TransactionId
+amaruThirdTransactionId = unsafeTransactionIdFromBytes $ unsafeDecodeBase16
+    "d6c942ce28ae27f6c73aadee4ef41652a13c468e8f145dafc9038fc73d9361e8"
 
 -- Some stake key in Shelley, present in addresses from early blocks of Shelley.
 someStakeKey :: ByteString

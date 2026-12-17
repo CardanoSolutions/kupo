@@ -127,12 +127,14 @@ import Test.Kupo.App.Http.Client
     , newHttpClientWith
     )
 import Test.Kupo.Fixture
-    ( eraBoundaries
+    ( amaruPolicyId
+    , amaruThirdTransactionId
+    , amaruTransactionId
+    , eraBoundaries
     , firstAmaruPoint
     , secondAmaruPoint
     , thirdAmaruPoint
     , lastAlonzoPoint
-    , lastByronPoint
     , someDatumInAmaru
     , someDatumInAmaruHash
     , someDatumInOutput
@@ -418,11 +420,11 @@ spec = skippableContext "End-to-end" $ do
 
     endToEnd "Failing to insert patterns (failed to resolve point) doesn't disturb normal operations" $ \(configure, runSpec, HttpClient{..})  -> do
         (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint lastByronPoint)
+            { since = Just (SincePoint firstAmaruPoint)
             , patterns = fromList [MatchAny OnlyShelley]
             }
         runSpec env 10 $ do
-            let maxSlot = getPointSlotNo lastByronPoint + 10_000
+            let maxSlot = getPointSlotNo firstAmaruPoint + 10_000
             waitSlot (>= maxSlot)
             slot <- maximum . fmap getPointSlotNo <$> listCheckpoints
             res <- putPatternSince (MatchDelegation someOtherStakeKey) (Left (maxSlot - 20_000))
@@ -433,11 +435,11 @@ spec = skippableContext "End-to-end" $ do
 
     endToEnd "Failing to insert patterns (non-existing point) doesn't disturb normal operations" $ \(configure, runSpec, HttpClient{..}) -> do
         (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint lastByronPoint)
+            { since = Just (SincePoint firstAmaruPoint)
             , patterns = fromList [MatchAny OnlyShelley]
             }
         runSpec env 5 $ do
-            let maxSlot = getPointSlotNo lastByronPoint + 10_000
+            let maxSlot = getPointSlotNo firstAmaruPoint + 10_000
             waitSlot (>= maxSlot)
             slot <- maximum . fmap getPointSlotNo <$> listCheckpoints
             res <- putPatternSince
@@ -448,41 +450,53 @@ spec = skippableContext "End-to-end" $ do
             listPatterns `shouldReturn` [MatchAny OnlyShelley]
             slot' `shouldSatisfy` (>= slot)
 
-    endToEnd "Match by transaction id / output reference" $ \(configure, runSpec, HttpClient{..}) -> do
-        (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint lastAlonzoPoint)
-            , patterns = fromList
-                [ MatchTransactionId someTransactionId
-                , MatchOutputReference (mkOutputReference someThirdTransactionId 0)
-                ]
-            }
-        runSpec env 10 $ waitUntilM $ do
-            outRefs <- fmap outputReference <$> getAllMatches NoStatusFlag AsReference
-            return $
-                (mkOutputReference someTransactionId 0, 0) `elem` outRefs
-                &&
-                (mkOutputReference someThirdTransactionId 0, 2) `elem` outRefs
+    forM_
+        [("Pre-Amaru",  lastAlonzoPoint, someTransactionId,  someThirdTransactionId)
+        ,("Post-Amaru", firstAmaruPoint, amaruTransactionId, amaruThirdTransactionId)
+        ] $ \(period, sincePoint, transactionId, thirdTransactionId) ->
+            endToEnd ("Match by transaction id / output reference " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
+                (_, env) <- configure $ \defaultCfg -> defaultCfg
+                    { since = Just (SincePoint sincePoint)
+                    , patterns = fromList
+                        [ MatchTransactionId transactionId
+                        , MatchOutputReference (mkOutputReference thirdTransactionId 0)
+                        ]
+                    }
+                runSpec env 10 $ waitUntilM $ do
+                    outRefs <- fmap outputReference <$> getAllMatches NoStatusFlag AsReference
+                    return $
+                        (mkOutputReference transactionId 0, 0) `elem` outRefs
+                        &&
+                        (mkOutputReference thirdTransactionId 0, 2) `elem` outRefs
 
-    endToEnd "Match by policy id" $ \(configure, runSpec, HttpClient{..}) -> do
-        (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint lastAlonzoPoint)
-            , patterns = fromList [MatchPolicyId somePolicyId]
-            }
-        runSpec env 10 $ waitUntilM $ do
-            values <- fmap value <$> getAllMatches NoStatusFlag AsReference
-            return $ all (`hasPolicyId` somePolicyId) values
+    forM_
+        [("Pre-Amaru",  lastAlonzoPoint, somePolicyId)
+        ,("Post-Amaru", firstAmaruPoint, amaruPolicyId)
+        ] $ \(period, sincePoint, policyId) ->
+            endToEnd ("Match by policy id " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
+                (_, env) <- configure $ \defaultCfg -> defaultCfg
+                    { since = Just (SincePoint sincePoint)
+                    , patterns = fromList [MatchPolicyId policyId]
+                    }
+                runSpec env 10 $ waitUntilM $ do
+                    values <- fmap value <$> getAllMatches NoStatusFlag AsReference
+                    return $ all (`hasPolicyId` policyId) values
 
-    endToEnd "Fetch metadata by slot" $ \(configure, runSpec, HttpClient{..}) -> do
-        (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint lastAlonzoPoint)
-            , patterns = fromList [MatchAny OnlyShelley]
-            }
-        runSpec env 10 $ do
-            waitSlot (> someSlotWithMetadata)
-            xs <- lookupMetadataBySlotNo someSlotWithMetadata Nothing
-            [ hash | (hash, _meta) <- xs ] `shouldBe` someMetadata
-            xs' <- lookupMetadataBySlotNo someSlotWithMetadata (Just someTransactionIdWithMetadata)
-            [ hash | (hash, _meta) <- xs' ] `shouldBe` someMetadata
+    forM_
+        [("Pre-Amaru",  lastAlonzoPoint, someSlotWithMetadata,  someMetadata,  someTransactionIdWithMetadata)
+-- TODO       ,("Post-Amaru", firstAmaruPoint, amaruSlotWithMetadata, amaruMetadata, amaruTransactionIdWithMetadata)
+        ] $ \(period, sincePoint, slotWithMetadata, metadata, transactionId) ->
+            endToEnd ("Fetch metadata by slot " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
+                (_, env) <- configure $ \defaultCfg -> defaultCfg
+                    { since = Just (SincePoint sincePoint)
+                    , patterns = fromList [MatchAny OnlyShelley]
+                    }
+                runSpec env 10 $ do
+                    waitSlot (> slotWithMetadata)
+                    xs <- lookupMetadataBySlotNo slotWithMetadata Nothing
+                    [ hash | (hash, _meta) <- xs ] `shouldBe` metadata
+                    xs' <- lookupMetadataBySlotNo slotWithMetadata (Just transactionId)
+                    [ hash | (hash, _meta) <- xs' ] `shouldBe` metadata
 
     endToEnd "Index collateral return from failed transactions" $ \(configure, runSpec, HttpClient{..}) -> do
         (_, env) <- configure $ \defaultCfg -> defaultCfg
