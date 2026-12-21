@@ -484,7 +484,7 @@ spec = skippableContext "End-to-end" $ do
 
     forM_
         [("Pre-Amaru",  lastAlonzoPoint, someSlotWithMetadata,  someMetadata,  someTransactionIdWithMetadata)
--- TODO       ,("Post-Amaru", firstAmaruPoint, amaruSlotWithMetadata, amaruMetadata, amaruTransactionIdWithMetadata)
+        -- TODO ,("Post-Amaru", firstAmaruPoint, amaruSlotWithMetadata, amaruMetadata, amaruTransactionIdWithMetadata)
         ] $ \(period, sincePoint, slotWithMetadata, metadata, transactionId) ->
             endToEnd ("Fetch metadata by slot " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
                 (_, env) <- configure $ \defaultCfg -> defaultCfg
@@ -498,28 +498,32 @@ spec = skippableContext "End-to-end" $ do
                     xs' <- lookupMetadataBySlotNo slotWithMetadata (Just transactionId)
                     [ hash | (hash, _meta) <- xs' ] `shouldBe` metadata
 
-    endToEnd "Index collateral return from failed transactions" $ \(configure, runSpec, HttpClient{..}) -> do
-        (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint somePointNearPhase2Failure)
-            , patterns = fromList [MatchTransactionId somePhase2FailedTransactionIdWithReturn]
-            }
-        runSpec env 10 $ do
-            let predicate = (== (mkOutputReference somePhase2FailedTransactionIdWithReturn 1)) . fst . outputReference
-            waitUntilM $ do
-                results <- getAllMatches NoStatusFlag AsReference
-                return (any predicate results)
-            let matches = find predicate <$> getAllMatches NoStatusFlag AsReference
-            matches >>= \case
-                Nothing -> fail "impossible: the result disappeared?"
-                Just r  -> value r `shouldBe` unsafeValueFromList 7_000_000 []
+    forM_
+        [("Pre-Amaru",  somePointNearPhase2Failure, somePhase2FailedTransactionIdWithReturn)
+        -- TODO ,("Post-Amaru", ...
+        ] $ \(period, sincePoint, transactionId) ->
+            endToEnd ("Index collateral return from failed transactions " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
+                (_, env) <- configure $ \defaultCfg -> defaultCfg
+                    { since = Just (SincePoint sincePoint)
+                    , patterns = fromList [MatchTransactionId transactionId]
+                    }
+                runSpec env 10 $ do
+                    let predicate = (== (mkOutputReference transactionId 1)) . fst . outputReference
+                    waitUntilM $ do
+                        results <- getAllMatches NoStatusFlag AsReference
+                        return (any predicate results)
+                    let matches = find predicate <$> getAllMatches NoStatusFlag AsReference
+                    matches >>= \case
+                        Nothing -> fail "impossible: the result disappeared?"
+                        Just r  -> value r `shouldBe` unsafeValueFromList 7_000_000 []
 
     endToEnd "Read-only replica eventually synchronize" $ \(configure, runSpec, httpClient) -> do
         (cfg, env) <- configure $ \defaultCfg -> defaultCfg
-                { since = Just (SincePoint lastAlonzoPoint)
+                { since = Just (SincePoint firstAmaruPoint)
                 , patterns = fromList [MatchAny OnlyShelley]
                 }
         runSpec env 5 $ do
-            waitSlot httpClient (> (getPointSlotNo lastAlonzoPoint))
+            waitSlot httpClient (> (getPointSlotNo firstAmaruPoint))
             withReplica cfg $ \replicaHttpClient -> do
                 mostRecentCheckpoint <- Prelude.head <$> listCheckpoints httpClient
                 waitSlot replicaHttpClient (>= (getPointSlotNo mostRecentCheckpoint))
@@ -527,23 +531,25 @@ spec = skippableContext "End-to-end" $ do
                 connectionStatus `shouldBe` Connected
                 configuration `shouldBe` Nothing
 
-    endToEnd "Does not synchronize beyond a given point when asked (--until)" $ \(configure, runSpec, HttpClient{..}) -> do
-        let maxSlot = 11037873 -- Somewhat after `somePoint`, but close enough. Note that this slot must still exist (i.e. be active)
-                               -- if we don't want `waitSlot` down below to be waiting forever!
-        (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint somePoint)
-            , until = Just (UntilSlot maxSlot)
-            , patterns = fromList [MatchAny IncludingBootstrap]
-            , deferIndexes = SkipNonEssentialIndexes
-            }
-        runSpec env 30 $ do
-            waitSlot (>= maxSlot)
-            points <- listCheckpoints
-            forM_ points $ \point -> getPointSlotNo point `shouldSatisfy` (<= maxSlot)
-            -- Ensures that even if we let time pass, we're not synchronizing beyond --until
-            threadDelay 1
-            points' <- listCheckpoints
-            forM_ points' $ \point -> getPointSlotNo point `shouldSatisfy` (<= maxSlot)
+    forM_
+        [("Pre-Amaru",  somePoint, 11037873) -- existing slot shortly after somePoint
+        ,("Post-Amaru", firstAmaruPoint, 115000030)
+        ] $ \(period, sincePoint, maxSlot) ->
+            endToEnd ("Does not synchronize beyond a given point when asked (--until) " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
+                (_, env) <- configure $ \defaultCfg -> defaultCfg
+                    { since = Just (SincePoint sincePoint)
+                    , until = Just (UntilSlot maxSlot)
+                    , patterns = fromList [MatchAny IncludingBootstrap]
+                    , deferIndexes = SkipNonEssentialIndexes
+                    }
+                runSpec env 30 $ do
+                    waitSlot (>= maxSlot)
+                    points <- listCheckpoints
+                    forM_ points $ \point -> getPointSlotNo point `shouldSatisfy` (<= maxSlot)
+                    -- Ensures that even if we let time pass, we're not synchronizing beyond --until
+                    threadDelay 1
+                    points' <- listCheckpoints
+                    forM_ points' $ \point -> getPointSlotNo point `shouldSatisfy` (<= maxSlot)
 
 -- | Create an 'EndToEndContext' around each child specification item within that 'Spec' tree. The
 -- spec items are 'skippable' and only executed if the appropriate environment variables are present.
