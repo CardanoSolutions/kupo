@@ -2,6 +2,7 @@
 --  License, v. 2.0. If a copy of the MPL was not distributed with this
 --  file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
+{-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE RecordWildCards #-}
 
@@ -60,6 +61,7 @@ import Kupo.App.ChainSync
 import Kupo.App.Configuration
     ( TraceConfiguration (..)
     , nodeToClientVMin
+    , nodeToNodeVMin
     , resolveNetworkParameters
     )
 import Kupo.App.Database.Types
@@ -95,6 +97,10 @@ import Kupo.Control.MonadLog
 import Kupo.Control.MonadOuroboros
     ( MonadOuroboros (..)
     , NodeToClientVersion
+    )
+import Kupo.Control.MonadOuroborosNtoN
+    ( MonadOuroborosNtoN (..)
+    , NodeToNodeVersion
     )
 import Kupo.Control.MonadSTM
     ( MonadSTM (..)
@@ -169,8 +175,14 @@ import Kupo.Data.Pattern
 import Network.WebSockets
     ( ConnectionException (..)
     )
+import Ouroboros.Consensus.Block.Abstract
+    ( headerPoint
+    )
 import Ouroboros.Network.Protocol.Handshake
     ( HandshakeProtocolError (..)
+    )
+import Ouroboros.Network.Protocol.Limits
+    ( ProtocolLimitFailure (..)
     )
 import System.IO.Error
     ( isDoesNotExistError
@@ -184,6 +196,7 @@ import qualified Kupo.App.ChainSync.Hydra as Hydra
 import qualified Kupo.App.ChainSync.Node as Node
 import qualified Kupo.App.ChainSync.Ogmios as Ogmios
 import qualified Kupo.App.FetchBlock.Node as Node
+import qualified Kupo.App.FetchBlock.NodeToNode as NodeToNode
 import qualified Kupo.App.FetchBlock.Ogmios as Ogmios
 import qualified Kupo.App.FetchTip.Node as Node
 import qualified Kupo.App.FetchTip.Ogmios as Ogmios
@@ -191,7 +204,9 @@ import qualified Network.Mux as Mux
 import qualified Ouroboros.Network.Protocol.Handshake as Handshake
 
 withExceptionHandler
-    :: Tracer IO TraceKupo
+    :: forall v.
+        (Show v, Typeable v)
+    => Tracer IO TraceKupo
     -> ConnectionStatusToggle IO
     -> IO ()
     -> IO Void
@@ -200,9 +215,10 @@ withExceptionHandler tr ConnectionStatusToggle{toggleDisconnected} io =
   where
     handleExceptions :: IO DiffTime -> IO DiffTime
     handleExceptions
-        = handle onHandshakeException
+        = handle (onHandshakeException @v)
         . handle (onRetryableException 5 isRetryableIOException)
         . handle (onRetryableException 5 isRetryableMuxError)
+        . handle (onRetryableException 5 isRetryableProtocolLimitFailure)
         . handle (onRetryableException 5 isRetryableConnectionException)
         . handle (onRetryableException 0 isRetryableIntersectionNotFoundException)
         . (`onException` toggleDisconnected)
@@ -231,6 +247,11 @@ withExceptionHandler tr ConnectionStatusToggle{toggleDisconnected} io =
             Mux.IOException e _ -> isRetryableIOException e
             _notRetryable -> False
 
+    isRetryableProtocolLimitFailure :: ProtocolLimitFailure -> Bool
+    isRetryableProtocolLimitFailure = \case
+        ExceededTimeLimit{} -> True
+        _ -> False
+
     isRetryableConnectionException :: ConnectionException -> Bool
     isRetryableConnectionException = \case
         CloseRequest{} -> True
@@ -245,7 +266,10 @@ withExceptionHandler tr ConnectionStatusToggle{toggleDisconnected} io =
 
 -- | Show better errors when failing to handshake with the cardano-node. This is generally
 -- because users have misconfigured their instance.
-onHandshakeException :: HandshakeProtocolError NodeToClientVersion -> IO a
+onHandshakeException
+    :: forall v a. (Show v, Typeable v)
+    => HandshakeProtocolError v
+    -> IO a
 onHandshakeException = \case
     HandshakeError (Handshake.Refused _version reason) -> do
         let hint = case T.splitOn "/=" reason of
@@ -392,7 +416,36 @@ newProducer tr chainProducer callback = do
                   magic
                   slots
                   nodeSocket
-                  (Node.mkChainSyncClient forcedRollbackVar mailbox checkpoints)
+                  (Node.mkChainSyncClient getPoint forcedRollbackVar mailbox checkpoints)
+                  & handle
+                    (\case
+                        e@IntersectionNotFound{requestedPoints = points} -> do
+                            logWith tracerChainSync ChainSyncIntersectionNotFound{points}
+                            throwIO e
+                        e@ForcedIntersectionNotFound{point} -> do
+                            logWith tracerChainSync $ ChainSyncIntersectionNotFound [point]
+                            throwIO e
+                    )
+
+        CardanoNodeToNode{nodeHost, nodePort, nodeNetwork} -> do
+            logWith tr ConfigurationCardanoNodeToNode { nodeHost, nodePort, nodeNetwork }
+            whenJust networkParameters $ logWith tr . ConfigurationNetwork
+            blockMailbox <- atomically (newMailbox mailboxCapacity)
+            headerMailbox <- atomically (newMailbox mailboxCapacity)
+
+            magic <- networkMagicOrThrow networkParameters
+            slots <- slotsPerEpochOrThrow networkParameters
+
+            callback forcedRollbackCallback blockMailbox $ \tracerChainSync checkpoints statusToggle -> do
+                withChainSyncServerNtoN
+                  statusToggle
+                  [ nodeToNodeVMin .. maxBound ]
+                  magic
+                  slots
+                  nodeHost
+                  nodePort
+                  (Node.mkChainSyncClient headerPoint forcedRollbackVar headerMailbox checkpoints)
+                  (Just (NodeToNode.newFetchBlockClient headerMailbox blockMailbox))
                   & handle
                     (\case
                         e@IntersectionNotFound{requestedPoints = points} -> do
@@ -428,7 +481,7 @@ withFetchBlockClient chainProducer callback = do
             (chainSyncClient, fetchBlockClient) <- Node.newFetchBlockClient
             race_
                 (callback fetchBlockClient)
-                (withExceptionHandler nullTracer noConnectionStatusToggle $ do
+                (withExceptionHandler @NodeToClientVersion nullTracer noConnectionStatusToggle $ do
                     networkParameters <- resolveNetworkParameters chainProducer
                     magic <- networkMagicOrThrow networkParameters
                     slots <- slotsPerEpochOrThrow networkParameters
@@ -439,6 +492,34 @@ withFetchBlockClient chainProducer callback = do
                         slots
                         nodeSocket
                         chainSyncClient
+                )
+        CardanoNodeToNode{nodeHost, nodePort} -> do
+            (chainSyncClient, fetchHeaderClient) <- Node.newFetchBlockClient
+            blockRequests <- newEmptyTMVarIO
+            let
+                fetchBlockClient ancestorPoint respond = do
+                    fetchHeaderClient ancestorPoint $ \mHeader ->
+                        case mHeader of
+                            Nothing -> respond Nothing
+                            Just hdr -> do
+                                let point = headerPoint hdr
+                                atomically $ putTMVar blockRequests (point, respond)
+
+            race_
+                (callback fetchBlockClient)
+                (withExceptionHandler @NodeToNodeVersion nullTracer noConnectionStatusToggle $ do
+                    networkParameters <- resolveNetworkParameters chainProducer
+                    magic <- networkMagicOrThrow networkParameters
+                    slots <- slotsPerEpochOrThrow networkParameters
+                    withChainSyncServerNtoN
+                        noConnectionStatusToggle
+                        [ nodeToNodeVMin .. maxBound ]
+                        magic
+                        slots
+                        nodeHost
+                        nodePort
+                        chainSyncClient
+                        (Just (NodeToNode.newOnDemandFetchBlockClient blockRequests))
                 )
 
 newFetchTipClient
@@ -465,6 +546,24 @@ newFetchTipClient = \case
             slots
             nodeSocket
             (Node.newFetchTipClient response)
+
+        atomically $ takeTMVar response
+    chainProducer@CardanoNodeToNode{nodeHost, nodePort} -> do
+        networkParameters <- resolveNetworkParameters chainProducer
+        magic <- networkMagicOrThrow networkParameters
+        slots <- slotsPerEpochOrThrow networkParameters
+
+        response <- newEmptyTMVarIO
+
+        withChainSyncServerNtoN
+            noConnectionStatusToggle
+            [ nodeToNodeVMin .. maxBound ]
+            magic
+            slots
+            nodeHost
+            nodePort
+            (Node.newFetchTipClient response)
+            Nothing
 
         atomically $ takeTMVar response
 

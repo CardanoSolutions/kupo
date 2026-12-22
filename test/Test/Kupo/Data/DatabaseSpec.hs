@@ -10,6 +10,11 @@ module Test.Kupo.Data.DatabaseSpec
 
 import Kupo.Prelude
 
+import Control.Concurrent.MVar
+    ( newEmptyMVar
+    , putMVar
+    , takeMVar
+    )
 import Data.List
     ( maximum
     )
@@ -48,6 +53,8 @@ import Kupo.App.Database.Types
     )
 import Kupo.Control.MonadAsync
     ( mapConcurrently_
+    , wait
+    , withAsync
     )
 import Kupo.Control.MonadCatch
     ( MonadCatch (..)
@@ -66,6 +73,7 @@ import Kupo.Control.MonadThrow
     )
 import Kupo.Control.MonadTime
     ( millisecondsToDiffTime
+    , timeout
     )
 import Kupo.Data.Cardano
     ( Address
@@ -129,6 +137,7 @@ import Test.Hspec
     , Spec
     , around
     , context
+    , expectationFailure
     , parallel
     , shouldBe
     , specify
@@ -355,6 +364,57 @@ spec = parallel $ do
                     test =<< newDBPool nullTracer False (Dir dir) k
               )
             ]
+
+    context "concurrent transactions on one connection" $ do
+        specify "serializes overlapping runTransaction calls" $
+            withInMemoryDatabase' identity SkipNonEssentialIndexes 42 $
+                \Database{..} -> do
+                    firstTransactionStarted <- newEmptyMVar
+                    allowFirstTransactionToFinish <- newEmptyMVar
+                    secondTransactionAttempting <- newEmptyMVar
+
+                    let firstTransaction = runTransaction $ do
+                            liftIO $ putMVar firstTransactionStarted ()
+                            liftIO $ takeMVar allowFirstTransactionToFinish
+
+                    let secondTransaction = do
+                            putMVar secondTransactionAttempting ()
+                            try (runTransaction listCheckpointsDesc)
+                                :: IO (Either SomeException [Point])
+
+                    withAsync firstTransaction $ \firstAsync -> do
+                        takeMVar firstTransactionStarted
+
+                        withAsync secondTransaction $ \secondAsync -> do
+                            takeMVar secondTransactionAttempting
+
+                            -- The first transaction is still open. The second must
+                            -- wait for it, rather than trying to BEGIN on the same
+                            -- SQLite connection.
+                            secondBeforeRelease <- timeout 100_000 (wait secondAsync)
+
+                            putMVar allowFirstTransactionToFinish ()
+                            wait firstAsync
+
+                            secondOutcome <- maybe (wait secondAsync) pure secondBeforeRelease
+
+                            case secondBeforeRelease of
+                                Just (Left e) ->
+                                    expectationFailure $
+                                        "Second transaction failed while the first was open: "
+                                            <> displayException e
+                                Just (Right _) ->
+                                    expectationFailure
+                                        "Second transaction completed before the first was released"
+                                Nothing ->
+                                    pure ()
+
+                            case secondOutcome of
+                                Left e ->
+                                    expectationFailure $
+                                        "Second transaction failed: " <> displayException e
+                                Right _ ->
+                                    pure ()
 
     context "efficiency of search and update queries" $ do
         context "with essential indexes only" $ do

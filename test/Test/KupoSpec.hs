@@ -21,6 +21,9 @@ import Control.Monad.Trans.Writer
 import Data.List
     ( maximum
     )
+import Data.Maybe
+    ( fromJust
+    )
 import Kupo
     ( Env
     , Kupo
@@ -69,6 +72,9 @@ import Kupo.Data.Cardano
     )
 import Kupo.Data.ChainSync
     ( IntersectionNotFoundException
+    )
+import Kupo.Data.Cardano
+    ( networkFromString
     )
 import Kupo.Data.Configuration
     ( ChainProducer (..)
@@ -121,9 +127,16 @@ import Test.Kupo.App.Http.Client
     , newHttpClientWith
     )
 import Test.Kupo.Fixture
-    ( eraBoundaries
+    ( amaruPolicyId
+    , amaruThirdTransactionId
+    , amaruTransactionId
+    , eraBoundaries
+    , firstAmaruPoint
+    , secondAmaruPoint
+    , thirdAmaruPoint
     , lastAlonzoPoint
-    , lastByronPoint
+    , someDatumInAmaru
+    , someDatumInAmaruHash
     , someDatumInOutput
     , someDatumInOutputHash
     , someDatumInWitness
@@ -138,6 +151,8 @@ import Test.Kupo.Fixture
     , somePointNearScripts
     , somePointSuccessor
     , somePolicyId
+    , someScriptInAmaru
+    , someScriptInAmaruHash
     , someScriptInMetadata
     , someScriptInMetadataHash
     , someScriptInOutput
@@ -181,6 +196,15 @@ varCardanoNodeSocket = "CARDANO_NODE_SOCKET"
 varCardanoNodeConfig :: String
 varCardanoNodeConfig = "CARDANO_NODE_CONFIG"
 
+varCardanoNodeHost :: String
+varCardanoNodeHost = "CARDANO_NODE_HOST"
+
+varCardanoNodePort :: String
+varCardanoNodePort = "CARDANO_NODE_PORT"
+
+varCardanoNetwork :: String
+varCardanoNetwork = "CARDANO_NETWORK"
+
 varOgmiosHost :: String
 varOgmiosHost = "OGMIOS_HOST"
 
@@ -208,8 +232,8 @@ spec = skippableContext "End-to-end" $ do
     endToEnd "in-memory" $ \(configure, runSpec, HttpClient{..}) -> do
         (cfg, env) <- configure $ \defaultCfg -> defaultCfg
             { databaseLocation = InMemory Nothing
-            , since = Just (SincePoint lastByronPoint)
-            , patterns = fromList [MatchAny IncludingBootstrap]
+            , since = Just (SincePoint firstAmaruPoint)
+            , patterns = fromList [MatchAny OnlyShelley]
             , deferIndexes = SkipNonEssentialIndexes
             }
         runSpec env 10 $ do
@@ -217,7 +241,7 @@ spec = skippableContext "End-to-end" $ do
             healthCheck (serverHost cfg) (serverPort cfg)
 
     forM_ eraBoundaries $ \(era, point) ->
-        endToEnd ("quick sync through " <> era) $ \(configure, runSpec, HttpClient{..}) -> do
+        endToEnd ("Pre-Amaru: quick sync through " <> era) $ \(configure, runSpec, HttpClient{..}) -> do
             (cfg, env) <- configure $ \defaultCfg -> defaultCfg
                 { since = Just (SincePoint point)
                 , patterns = fromList [MatchAny IncludingBootstrap]
@@ -227,6 +251,17 @@ spec = skippableContext "End-to-end" $ do
                 cp <- maximum . (<> [0]) . fmap getPointSlotNo <$> listCheckpoints
                 waitSlot (> (cp + 1_000))
                 healthCheck (serverHost cfg) (serverPort cfg)
+
+    endToEnd ("quick sync through Post-Amaru") $ \(configure, runSpec, HttpClient{..}) -> do
+        (cfg, env) <- configure $ \defaultCfg -> defaultCfg
+            { since = Just (SincePoint firstAmaruPoint)
+            , patterns = fromList [MatchAny OnlyShelley]
+            , deferIndexes = SkipNonEssentialIndexes
+            }
+        runSpec env 5 $ do
+            cp <- maximum . (<> [0]) . fmap getPointSlotNo <$> listCheckpoints
+            waitSlot (> (cp + 1_000))
+            healthCheck (serverHost cfg) (serverPort cfg)
 
     endToEnd "Can't start the server on a fresh new db without explicit point" $ \(configure, runSpec, _) -> do
         (_, env) <- configure $ \defaultCfg -> defaultCfg
@@ -247,6 +282,13 @@ spec = skippableContext "End-to-end" $ do
                         CardanoNode
                             { nodeSocket = "/dev/null"
                             , nodeConfig
+                            , networkParameters = ()
+                            }
+                    CardanoNodeToNode{nodePort, nodeNetwork} ->
+                        CardanoNodeToNode
+                            { nodeHost = "/dev/null"
+                            , nodePort
+                            , nodeNetwork
                             , networkParameters = ()
                             }
                     Ogmios{ogmiosPort} ->
@@ -281,95 +323,108 @@ spec = skippableContext "End-to-end" $ do
             }
         shouldThrowTimeout @ConflictingOptionsException 1 (runSpec env)
 
-    endToEnd "Can prune utxo on-the-fly" $ \(configure, runSpec, HttpClient{..}) -> do
-        (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint somePoint)
-            , patterns = fromList [MatchAny OnlyShelley]
-            , inputManagement = RemoveSpentInputs
-            }
-        runSpec env 30 $ do
-            waitSlot (> 50_000)
-            matches <- getAllMatches NoStatusFlag AsReference
-            all (isNothing . spentAt) matches `shouldBe` True
+    forM_ [("Pre-Amaru", somePoint), ("Post-Amaru", firstAmaruPoint)] $ \(period, point) ->
+        endToEnd ("Can prune utxo on-the-fly " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
+            (_, env) <- configure $ \defaultCfg -> defaultCfg
+                { since = Just (SincePoint point)
+                , patterns = fromList [MatchAny OnlyShelley]
+                , inputManagement = RemoveSpentInputs
+                }
+            runSpec env 30 $ do
+                waitSlot (> 50_000)
+                matches <- getAllMatches NoStatusFlag AsReference
+                all (isNothing . spentAt) matches `shouldBe` True
 
-    endToEnd "Retrieve checkpoints and ancestors" $ \(configure, runSpec, HttpClient{..}) -> do
-        (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint somePointAncestor)
-            , patterns = fromList [MatchAny OnlyShelley]
-            , inputManagement = RemoveSpentInputs
-            }
-        let slot = getPointSlotNo
-        runSpec env 5 $ do
-            waitSlot (> (getPointSlotNo somePointSuccessor))
-            getCheckpointBySlot GetCheckpointStrict (slot somePoint)
-                `shouldReturn` Just somePoint
-            getCheckpointBySlot GetCheckpointStrict (prev (slot somePoint))
-                `shouldReturn` Nothing
-            getCheckpointBySlot GetCheckpointStrict (slot somePointSuccessor)
-                `shouldReturn` Just somePointSuccessor
-            getCheckpointBySlot GetCheckpointStrict  (prev (slot somePointSuccessor))
-                `shouldReturn` Nothing
-            getCheckpointBySlot GetCheckpointClosestAncestor (prev (slot somePointSuccessor))
-                `shouldReturn` Just somePoint
+    forM_
+        [("Pre-Amaru", somePointAncestor, somePoint, somePointSuccessor)
+        ,("Post-Amaru", firstAmaruPoint, secondAmaruPoint, thirdAmaruPoint)
+        ] $ \(period, pointAncestor, point, pointSuccessor) ->
+            endToEnd ("Retrieve checkpoints and ancestors " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
+                (_, env) <- configure $ \defaultCfg -> defaultCfg
+                    { since = Just (SincePoint pointAncestor)
+                    , patterns = fromList [MatchAny OnlyShelley]
+                    , inputManagement = RemoveSpentInputs
+                    }
+                let slot = getPointSlotNo
+                runSpec env 5 $ do
+                    waitSlot (> (slot pointSuccessor))
+                    getCheckpointBySlot GetCheckpointStrict (slot point)
+                        `shouldReturn` Just point
+                    getCheckpointBySlot GetCheckpointStrict (prev (slot point))
+                        `shouldReturn` Nothing
+                    getCheckpointBySlot GetCheckpointStrict (slot pointSuccessor)
+                        `shouldReturn` Just pointSuccessor
+                    getCheckpointBySlot GetCheckpointStrict  (prev (slot pointSuccessor))
+                        `shouldReturn` Nothing
+                    getCheckpointBySlot GetCheckpointClosestAncestor (prev (slot pointSuccessor))
+                        `shouldReturn` Just point
 
-    endToEnd "Retrieve datums associated with datum hashes" $ \(configure, runSpec, HttpClient{..}) -> do
-        (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint lastAlonzoPoint)
-            , patterns = fromList [MatchAny OnlyShelley]
-            }
+    forM_
+        [("Pre-Amaru",  lastAlonzoPoint, someDatumInWitnessHash, someDatumInWitness)
+        ,("Pre-Amaru",  lastAlonzoPoint, someDatumInOutputHash,  someDatumInOutput)
+        ,("Post-Amaru", firstAmaruPoint, someDatumInAmaruHash,   someDatumInAmaru)
+        ] $ \(period, sincePoint, datumHash, datumBinary) ->
+            endToEnd ("Retrieve datums associated with datum hashes " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
+                (_, env) <- configure $ \defaultCfg -> defaultCfg
+                    { since = Just (SincePoint sincePoint)
+                    , patterns = fromList [MatchAny OnlyShelley]
+                    }
 
-        let extractInline = mapMaybe $ \Result { datum } ->
-                case datum of
-                  Reference (Right binaryData) -> Just binaryData
-                  Inline (Right binaryData) -> Just binaryData
-                  _ -> Nothing
+                let extractInline = mapMaybe $ \Result { datum } ->
+                        case datum of
+                          Reference (Right binaryData) -> Just binaryData
+                          Inline (Right binaryData) -> Just binaryData
+                          _ -> Nothing
 
-        runSpec env 20 $ do
-            waitDatum someDatumInWitnessHash
-                `shouldReturn` someDatumInWitness
-            waitDatum someDatumInOutputHash
-                `shouldReturn` someDatumInOutput
+                runSpec env 20 $ do
+                    waitDatum datumHash
+                        `shouldReturn` datumBinary
 
-            whenRefs <- getAllMatches NoStatusFlag AsReference <&> extractInline
-            whenRefs `shouldSatisfy` notElem someDatumInWitness
-            whenRefs `shouldSatisfy` notElem someDatumInOutput
+                    whenRefs <- getAllMatches NoStatusFlag AsReference <&> extractInline
+                    whenRefs `shouldSatisfy` notElem datumBinary
 
-            whenInline <- getAllMatches NoStatusFlag InlineAll <&> extractInline
-            whenInline `shouldSatisfy` elem someDatumInWitness
-            whenInline `shouldSatisfy` elem someDatumInOutput
+                    whenInline <- getAllMatches NoStatusFlag InlineAll <&> extractInline
+                    whenInline `shouldSatisfy` elem datumBinary
 
-    endToEnd "Retrieve scripts associated with script hashes" $ \(configure, runSpec, HttpClient{..}) -> do
-        (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint somePointNearScripts)
-            , patterns = fromList [MatchAny OnlyShelley]
-            }
+    forM_
+        [("Pre-Amaru",  somePointNearScripts, someScriptInWitnessHash,  someScriptInWitness,  False)
+        ,("Pre-Amaru",  somePointNearScripts, someScriptInMetadataHash, someScriptInMetadata, False)
+        ,("Pre-Amaru",  somePointNearScripts, someScriptInOutputHash,   someScriptInOutput,   True)
+        ,("Post-Amaru", firstAmaruPoint,      someScriptInAmaruHash,    someScriptInAmaru,    True)
+        ] $ \(period, sincePoint, scriptHash, scriptBinary, checkMatches) ->
+            endToEnd ("Retrieve scripts associated with script hashes " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
+                (_, env) <- configure $ \defaultCfg -> defaultCfg
+                    { since = Just (SincePoint sincePoint)
+                    , patterns = fromList [MatchAny OnlyShelley]
+                    }
 
-        let extractInline = mapMaybe $ \Result { scriptReference } ->
-                case scriptReference of
-                  InlineScript script -> Just script
-                  _ -> Nothing
+                let extractInline = mapMaybe $ \Result { scriptReference } ->
+                        case scriptReference of
+                          InlineScript script -> Just script
+                          _ -> Nothing
 
-        runSpec env 20 $ do
-            waitScript someScriptInWitnessHash
-                `shouldReturn` someScriptInWitness
-            waitScript someScriptInMetadataHash
-                `shouldReturn` someScriptInMetadata
-            waitScript someScriptInOutputHash
-                `shouldReturn` someScriptInOutput
+                runSpec env 20 $ do
+                    waitScript scriptHash
+                        `shouldReturn` scriptBinary
 
-            whenRefs <- getAllMatches NoStatusFlag AsReference <&> extractInline
-            whenRefs `shouldSatisfy` notElem someScriptInOutput
+                    if
+                        checkMatches
+                    then do
+                        whenRefs <- getAllMatches NoStatusFlag AsReference <&> extractInline
+                        whenRefs `shouldSatisfy` notElem scriptBinary
 
-            whenInline <- getAllMatches NoStatusFlag InlineAll <&> extractInline
-            whenInline `shouldSatisfy` elem someScriptInOutput
+                        whenInline <- getAllMatches NoStatusFlag InlineAll <&> extractInline
+                        whenInline `shouldSatisfy` elem scriptBinary
+                    else
+                        pure ()
 
     endToEnd "Failing to insert patterns (failed to resolve point) doesn't disturb normal operations" $ \(configure, runSpec, HttpClient{..})  -> do
         (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint lastByronPoint)
+            { since = Just (SincePoint firstAmaruPoint)
             , patterns = fromList [MatchAny OnlyShelley]
             }
         runSpec env 10 $ do
-            let maxSlot = getPointSlotNo lastByronPoint + 10_000
+            let maxSlot = getPointSlotNo firstAmaruPoint + 10_000
             waitSlot (>= maxSlot)
             slot <- maximum . fmap getPointSlotNo <$> listCheckpoints
             res <- putPatternSince (MatchDelegation someOtherStakeKey) (Left (maxSlot - 20_000))
@@ -380,11 +435,11 @@ spec = skippableContext "End-to-end" $ do
 
     endToEnd "Failing to insert patterns (non-existing point) doesn't disturb normal operations" $ \(configure, runSpec, HttpClient{..}) -> do
         (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint lastByronPoint)
+            { since = Just (SincePoint firstAmaruPoint)
             , patterns = fromList [MatchAny OnlyShelley]
             }
         runSpec env 5 $ do
-            let maxSlot = getPointSlotNo lastByronPoint + 10_000
+            let maxSlot = getPointSlotNo firstAmaruPoint + 10_000
             waitSlot (>= maxSlot)
             slot <- maximum . fmap getPointSlotNo <$> listCheckpoints
             res <- putPatternSince
@@ -395,64 +450,80 @@ spec = skippableContext "End-to-end" $ do
             listPatterns `shouldReturn` [MatchAny OnlyShelley]
             slot' `shouldSatisfy` (>= slot)
 
-    endToEnd "Match by transaction id / output reference" $ \(configure, runSpec, HttpClient{..}) -> do
-        (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint lastAlonzoPoint)
-            , patterns = fromList
-                [ MatchTransactionId someTransactionId
-                , MatchOutputReference (mkOutputReference someThirdTransactionId 0)
-                ]
-            }
-        runSpec env 10 $ waitUntilM $ do
-            outRefs <- fmap outputReference <$> getAllMatches NoStatusFlag AsReference
-            return $
-                (mkOutputReference someTransactionId 0, 0) `elem` outRefs
-                &&
-                (mkOutputReference someThirdTransactionId 0, 2) `elem` outRefs
+    forM_
+        [("Pre-Amaru",  lastAlonzoPoint, someTransactionId,  someThirdTransactionId)
+        ,("Post-Amaru", firstAmaruPoint, amaruTransactionId, amaruThirdTransactionId)
+        ] $ \(period, sincePoint, transactionId, thirdTransactionId) ->
+            endToEnd ("Match by transaction id / output reference " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
+                (_, env) <- configure $ \defaultCfg -> defaultCfg
+                    { since = Just (SincePoint sincePoint)
+                    , patterns = fromList
+                        [ MatchTransactionId transactionId
+                        , MatchOutputReference (mkOutputReference thirdTransactionId 0)
+                        ]
+                    }
+                runSpec env 10 $ waitUntilM $ do
+                    outRefs <- fmap outputReference <$> getAllMatches NoStatusFlag AsReference
+                    return $
+                        (mkOutputReference transactionId 0, 0) `elem` outRefs
+                        &&
+                        (mkOutputReference thirdTransactionId 0, 2) `elem` outRefs
 
-    endToEnd "Match by policy id" $ \(configure, runSpec, HttpClient{..}) -> do
-        (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint lastAlonzoPoint)
-            , patterns = fromList [MatchPolicyId somePolicyId]
-            }
-        runSpec env 10 $ waitUntilM $ do
-            values <- fmap value <$> getAllMatches NoStatusFlag AsReference
-            return $ all (`hasPolicyId` somePolicyId) values
+    forM_
+        [("Pre-Amaru",  lastAlonzoPoint, somePolicyId)
+        ,("Post-Amaru", firstAmaruPoint, amaruPolicyId)
+        ] $ \(period, sincePoint, policyId) ->
+            endToEnd ("Match by policy id " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
+                (_, env) <- configure $ \defaultCfg -> defaultCfg
+                    { since = Just (SincePoint sincePoint)
+                    , patterns = fromList [MatchPolicyId policyId]
+                    }
+                runSpec env 10 $ waitUntilM $ do
+                    values <- fmap value <$> getAllMatches NoStatusFlag AsReference
+                    return $ all (`hasPolicyId` policyId) values
 
-    endToEnd "Fetch metadata by slot" $ \(configure, runSpec, HttpClient{..}) -> do
-        (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint lastAlonzoPoint)
-            , patterns = fromList [MatchAny OnlyShelley]
-            }
-        runSpec env 10 $ do
-            waitSlot (> someSlotWithMetadata)
-            xs <- lookupMetadataBySlotNo someSlotWithMetadata Nothing
-            [ hash | (hash, _meta) <- xs ] `shouldBe` someMetadata
-            xs' <- lookupMetadataBySlotNo someSlotWithMetadata (Just someTransactionIdWithMetadata)
-            [ hash | (hash, _meta) <- xs' ] `shouldBe` someMetadata
+    forM_
+        [("Pre-Amaru",  lastAlonzoPoint, someSlotWithMetadata,  someMetadata,  someTransactionIdWithMetadata)
+        -- TODO ,("Post-Amaru", firstAmaruPoint, amaruSlotWithMetadata, amaruMetadata, amaruTransactionIdWithMetadata)
+        ] $ \(period, sincePoint, slotWithMetadata, metadata, transactionId) ->
+            endToEnd ("Fetch metadata by slot " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
+                (_, env) <- configure $ \defaultCfg -> defaultCfg
+                    { since = Just (SincePoint sincePoint)
+                    , patterns = fromList [MatchAny OnlyShelley]
+                    }
+                runSpec env 10 $ do
+                    waitSlot (> slotWithMetadata)
+                    xs <- lookupMetadataBySlotNo slotWithMetadata Nothing
+                    [ hash | (hash, _meta) <- xs ] `shouldBe` metadata
+                    xs' <- lookupMetadataBySlotNo slotWithMetadata (Just transactionId)
+                    [ hash | (hash, _meta) <- xs' ] `shouldBe` metadata
 
-    endToEnd "Index collateral return from failed transactions" $ \(configure, runSpec, HttpClient{..}) -> do
-        (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint somePointNearPhase2Failure)
-            , patterns = fromList [MatchTransactionId somePhase2FailedTransactionIdWithReturn]
-            }
-        runSpec env 10 $ do
-            let predicate = (== (mkOutputReference somePhase2FailedTransactionIdWithReturn 1)) . fst . outputReference
-            waitUntilM $ do
-                results <- getAllMatches NoStatusFlag AsReference
-                return (any predicate results)
-            let matches = find predicate <$> getAllMatches NoStatusFlag AsReference
-            matches >>= \case
-                Nothing -> fail "impossible: the result disappeared?"
-                Just r  -> value r `shouldBe` unsafeValueFromList 7_000_000 []
+    forM_
+        [("Pre-Amaru",  somePointNearPhase2Failure, somePhase2FailedTransactionIdWithReturn)
+        -- TODO ,("Post-Amaru", ...
+        ] $ \(period, sincePoint, transactionId) ->
+            endToEnd ("Index collateral return from failed transactions " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
+                (_, env) <- configure $ \defaultCfg -> defaultCfg
+                    { since = Just (SincePoint sincePoint)
+                    , patterns = fromList [MatchTransactionId transactionId]
+                    }
+                runSpec env 10 $ do
+                    let predicate = (== (mkOutputReference transactionId 1)) . fst . outputReference
+                    waitUntilM $ do
+                        results <- getAllMatches NoStatusFlag AsReference
+                        return (any predicate results)
+                    let matches = find predicate <$> getAllMatches NoStatusFlag AsReference
+                    matches >>= \case
+                        Nothing -> fail "impossible: the result disappeared?"
+                        Just r  -> value r `shouldBe` unsafeValueFromList 7_000_000 []
 
     endToEnd "Read-only replica eventually synchronize" $ \(configure, runSpec, httpClient) -> do
         (cfg, env) <- configure $ \defaultCfg -> defaultCfg
-                { since = Just (SincePoint lastAlonzoPoint)
+                { since = Just (SincePoint firstAmaruPoint)
                 , patterns = fromList [MatchAny OnlyShelley]
                 }
         runSpec env 5 $ do
-            waitSlot httpClient (> (getPointSlotNo lastAlonzoPoint))
+            waitSlot httpClient (> (getPointSlotNo firstAmaruPoint))
             withReplica cfg $ \replicaHttpClient -> do
                 mostRecentCheckpoint <- Prelude.head <$> listCheckpoints httpClient
                 waitSlot replicaHttpClient (>= (getPointSlotNo mostRecentCheckpoint))
@@ -460,23 +531,25 @@ spec = skippableContext "End-to-end" $ do
                 connectionStatus `shouldBe` Connected
                 configuration `shouldBe` Nothing
 
-    endToEnd "Does not synchronize beyond a given point when asked (--until)" $ \(configure, runSpec, HttpClient{..}) -> do
-        let maxSlot = 11037873 -- Somewhat after `somePoint`, but close enough. Note that this slot must still exist (i.e. be active)
-                               -- if we don't want `waitSlot` down below to be waiting forever!
-        (_, env) <- configure $ \defaultCfg -> defaultCfg
-            { since = Just (SincePoint somePoint)
-            , until = Just (UntilSlot maxSlot)
-            , patterns = fromList [MatchAny IncludingBootstrap]
-            , deferIndexes = SkipNonEssentialIndexes
-            }
-        runSpec env 30 $ do
-            waitSlot (>= maxSlot)
-            points <- listCheckpoints
-            forM_ points $ \point -> getPointSlotNo point `shouldSatisfy` (<= maxSlot)
-            -- Ensures that even if we let time pass, we're not synchronizing beyond --until
-            threadDelay 1
-            points' <- listCheckpoints
-            forM_ points' $ \point -> getPointSlotNo point `shouldSatisfy` (<= maxSlot)
+    forM_
+        [("Pre-Amaru",  somePoint, 11037873) -- existing slot shortly after somePoint
+        ,("Post-Amaru", firstAmaruPoint, 115000030)
+        ] $ \(period, sincePoint, maxSlot) ->
+            endToEnd ("Does not synchronize beyond a given point when asked (--until) " <> period) $ \(configure, runSpec, HttpClient{..}) -> do
+                (_, env) <- configure $ \defaultCfg -> defaultCfg
+                    { since = Just (SincePoint sincePoint)
+                    , until = Just (UntilSlot maxSlot)
+                    , patterns = fromList [MatchAny IncludingBootstrap]
+                    , deferIndexes = SkipNonEssentialIndexes
+                    }
+                runSpec env 30 $ do
+                    waitSlot (>= maxSlot)
+                    points <- listCheckpoints
+                    forM_ points $ \point -> getPointSlotNo point `shouldSatisfy` (<= maxSlot)
+                    -- Ensures that even if we let time pass, we're not synchronizing beyond --until
+                    threadDelay 1
+                    points' <- listCheckpoints
+                    forM_ points' $ \point -> getPointSlotNo point `shouldSatisfy` (<= maxSlot)
 
 -- | Create an 'EndToEndContext' around each child specification item within that 'Spec' tree. The
 -- spec items are 'skippable' and only executed if the appropriate environment variables are present.
@@ -497,44 +570,41 @@ skippableContext prefix skippableSpec = do
     ref <- runIO $ newTVarIO 1442
     let cardanoNode = prefix <> " (cardano-node)"
     runIO ((,) <$> lookupEnv varCardanoNodeSocket <*> lookupEnv varCardanoNodeConfig) >>= \case
-        (Just nodeSocket, Just nodeConfig) -> do
+        (Just socket, Just cfgFile) -> do
             manager <- runIO $ newManager defaultManagerSettings
-            let defaultCfg = Configuration
-                    { chainProducer = CardanoNode { nodeSocket, nodeConfig, networkParameters = () }
-                    , databaseLocation = InMemory Nothing
-                    , serverHost = "127.0.0.1"
-                    , serverPort = 0
-                    , since = Nothing
-                    , until = Nothing
-                    , patterns = fromList []
-                    , inputManagement = MarkSpentInputs
-                    , longestRollback = 43200
-                    , garbageCollectionInterval = 180
-                    , deferIndexes = InstallIndexesIfNotExist
-                    }
-            context cardanoNode $ around (withTempDirectory manager ref defaultCfg) skippableSpec
+            let cp = CardanoNode
+                        { nodeSocket = socket
+                        , nodeConfig = cfgFile
+                        , networkParameters = ()
+                        }
+            let cfg = defaultConfiguration cp
+            context cardanoNode $ around (withTempDirectory manager ref cfg) skippableSpec
         _skipOtherwise ->
             xcontext cardanoNode (pure ())
+
+    let cardanoNodeToNode = prefix <> " (cardano-nodeToNode)"
+    runIO ((,,) <$> lookupEnv varCardanoNodeHost <*> lookupEnv varCardanoNodePort <*> lookupEnv varCardanoNetwork) >>= \case
+        (Just host, Just port, Just network) -> do
+            manager <- runIO $ newManager defaultManagerSettings
+            let cp = CardanoNodeToNode
+                         { nodeHost = host
+                         , nodePort = Prelude.read port
+                         , nodeNetwork = fromJust (networkFromString network)
+                         , networkParameters = ()
+                         }
+            let cfg = defaultConfiguration cp
+            context cardanoNodeToNode $ around (withTempDirectory manager ref cfg) skippableSpec
+        _skipOtherwise ->
+            xcontext cardanoNodeToNode (pure ())
 
     let ogmios = prefix <> " (ogmios)"
     runIO ((,) <$> lookupEnv varOgmiosHost <*> lookupEnv varOgmiosPort) >>= \case
         (Just ogmiosHost, Just (Prelude.read -> ogmiosPort)) -> do
             manager <- runIO $ newManager $
                 defaultManagerSettings { managerResponseTimeout = responseTimeoutNone }
-            let defaultCfg = Configuration
-                    { chainProducer = Ogmios { ogmiosHost, ogmiosPort, networkParameters = () }
-                    , databaseLocation = InMemory Nothing
-                    , serverHost = "127.0.0.1"
-                    , serverPort = 0
-                    , since = Nothing
-                    , until = Nothing
-                    , patterns = fromList []
-                    , inputManagement = MarkSpentInputs
-                    , longestRollback = 43200
-                    , garbageCollectionInterval = 180
-                    , deferIndexes = InstallIndexesIfNotExist
-                    }
-            context ogmios $ around (withTempDirectory manager ref defaultCfg) skippableSpec
+            let cp = Ogmios { ogmiosHost, ogmiosPort, networkParameters = () }
+            let cfg = defaultConfiguration cp
+            context ogmios $ around (withTempDirectory manager ref cfg) skippableSpec
         _skipOtherwise ->
             xcontext ogmios (pure ())
 
@@ -543,20 +613,9 @@ skippableContext prefix skippableSpec = do
         (Just hydraHost, Just (Prelude.read -> hydraPort)) -> do
             manager <- runIO $ newManager $
                 defaultManagerSettings { managerResponseTimeout = responseTimeoutNone }
-            let defaultCfg = Configuration
-                    { chainProducer = Hydra {hydraHost, hydraPort}
-                    , databaseLocation = InMemory Nothing
-                    , serverHost = "127.0.0.1"
-                    , serverPort = 0
-                    , since = Nothing
-                    , until = Nothing
-                    , patterns = fromList []
-                    , inputManagement = MarkSpentInputs
-                    , longestRollback = 43200
-                    , garbageCollectionInterval = 180
-                    , deferIndexes = InstallIndexesIfNotExist
-                    }
-            context hydra $ around (withTempDirectory manager ref defaultCfg) skippableSpec
+            let cp = Hydra {hydraHost, hydraPort}
+            let cfg = defaultConfiguration cp
+            context hydra $ around (withTempDirectory manager ref cfg) skippableSpec
         _skipOtherwise ->
             xcontext hydra (pure ())
   where
@@ -621,6 +680,20 @@ skippableContext prefix skippableSpec = do
                 (1 :: Word, mempty)
             & snd
 
+defaultConfiguration :: ChainProducer () -> Configuration
+defaultConfiguration cp = Configuration
+    { chainProducer = cp
+    , databaseLocation = InMemory Nothing
+    , serverHost = "127.0.0.1"
+    , serverPort = 0
+    , since = Nothing
+    , until = Nothing
+    , patterns = fromList []
+    , inputManagement = MarkSpentInputs
+    , longestRollback = 43200
+    , garbageCollectionInterval = 180
+    , deferIndexes = InstallIndexesIfNotExist
+    }
 
 data EndToEndException = EndToEndException
     { httpClientLogs :: Text
