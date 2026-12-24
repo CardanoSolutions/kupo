@@ -10,8 +10,8 @@ repository cardano-haskell-packages
     d4a35cd3121aa00d18544bb0ac01c3e1691d618f462c46129271bccf39f7e8ee
 
 index-state:
-  , hackage.haskell.org 2026-05-08T22:40:19Z
-  , cardano-haskell-packages 2026-05-08T13:26:45Z
+  , hackage.haskell.org 2026-12-17T08:38:45Z
+  , cardano-haskell-packages 2026-12-20T09:17:54Z
 
 packages:
   ./
@@ -46,16 +46,16 @@ package direct-sqlite
   flags: +nomutex
 
 constraints:
-  , any.cardano-node == 11.0.1
+  , any.cardano-node == 11.3.0
 
   , any.cardano-ledger-conway >= 1.22.1.0
 
-  , any.ouroboros-consensus ^>= 3.0.1
-  , any.ouroboros-network ^>= 1.1
+  , any.ouroboros-consensus ^>= 6.0
+  , any.ouroboros-network ^>= 3.0
+  , any.cardano-diffusion ^>= 2.0
 
   , any.io-classes ^>= 1.8
   , any.formatting == 7.2.0
-  , any.validation < 1.2
   , any.text source
 
   -- Use serial block IO instead of io_uring to avoid requiring liburing
