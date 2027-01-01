@@ -46,7 +46,7 @@ $ make check
 $ cabal test all
 ```
 
-Some tests are end-to-end and require to have a running (and roughly synchronized) [cardano-node](https://github.com/input-output-hk/cardano-node/) and/or [ogmios](https://github.com/CardanoSolutions/ogmios/) against the testnet. These tests are automatically skipped, unless you set the following environment variables (using [`direnv`](https://direnv.net/docs/installation.html) for that is pretty convenient):
+Some tests are end-to-end and require to have a running (and roughly synchronized) [cardano-node](https://github.com/IntersectMBO/cardano-node/) and/or [ogmios](https://github.com/CardanoSolutions/ogmios/) against the testnet. These tests are automatically skipped, unless you set the following environment variables (using [`direnv`](https://direnv.net/docs/installation.html) for that is pretty convenient):
 
 ```bash
 # For cardano-node
